@@ -1,0 +1,23 @@
+db:
+  connection_string: postgresql://user:password@localhost:5432/quill-distributor
+  # ca_certificate_path: /foo/bar
+update_schedule: "*/30 * * * * *"
+reorg_offset: 10
+subgraphs:
+  blocks: https://api.studio.thegraph.com/query/68570/metrom-sepolia-blocks/version/latest
+  liquity_v2: https://api.studio.thegraph.com/query/68570/metrom-liquity-sepolia/version/latest
+campaigns:
+  - id: 1
+    type: debt
+    from: 1738540800
+    to: 1738627200
+    collateral: "0x2442ca14d1217b4dd503e47dfdf79b774b56ea89"
+    multiplier: 1
+    interval_seconds: 300 # 5 minutes
+  - id: 1
+    type: stability-pool
+    from: 1738540800
+    to: 1738627200
+    collateral: "0x2442ca14d1217b4dd503e47dfdf79b774b56ea89"
+    multiplier: 1
+    interval_seconds: 300 # 5 minutes

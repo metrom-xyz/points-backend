@@ -1,0 +1,24 @@
+[package]
+name = "api"
+version = "1.20.0"
+edition = "2021"
+rust-version.workspace = true
+
+[dependencies]
+alloy = { version = "0.9.2", features = ["postgres"] }
+deadpool-postgres = "0.14.1"
+metrom-commons = "1.0.0"
+serde = { version = "1.0.217", features = ["derive"] }
+serde_json = "1.0.138"
+thiserror = "2.0.11"
+tokio = { version = "1.43.0", features = ["macros", "rt-multi-thread"] }
+tokio-postgres = { version = "0.7.12", features = ["with-chrono-0_4"] }
+tracing = "0.1.41"
+tracing-subscriber = { version = "0.3.19", features = [
+    "fmt",
+    "env-filter",
+    "json",
+] }
+utoipa = "5.3.1"
+utoipa-swagger-ui = "9.0.0"
+warp = "0.3.7"

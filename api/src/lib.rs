@@ -1,0 +1,76 @@
+mod db;
+mod routes;
+mod types;
+
+use std::sync::Arc;
+
+use alloy::primitives::Address;
+use metrom_commons::tracing::warp::{handle_rejection, trace_route_success};
+use types::Config;
+use utoipa::OpenApi;
+use utoipa_swagger_ui::Config as SwaggerUiConfig;
+use warp::Filter;
+
+use crate::db::Db;
+
+#[derive(OpenApi)]
+#[openapi(
+    info(
+        title = "Metrom Quill points API",
+        description = "Metrom Quill points API",
+        contact(name = "Metrom team", email = "tech@metrom.xyz",)
+    ),
+    nest(
+        (path = "/v1", api = routes::v1::ApiDoc)
+    ),
+)]
+struct ApiDoc;
+
+pub async fn start() {
+    metrom_commons::tracing::setup().expect("Could not setup tracing");
+    let config: Config = metrom_commons::config::get().expect("Could not get service config");
+
+    let db = Db::connect(config.db.connection_string, config.db.ca_certificate_path)
+        .await
+        .map(Arc::new)
+        .expect("Could not get database connection pool");
+
+    let swagger_ui_config = Arc::new(SwaggerUiConfig::from("/api-doc.json"));
+
+    let get_swagger_json = warp::path("api-doc.json")
+        .and(warp::get())
+        .map(|| warp::reply::json(&ApiDoc::openapi()));
+
+    let get_swagger_ui = warp::path("swagger-ui")
+        .and(warp::get())
+        .and(warp::path::full())
+        .and(warp::path::tail())
+        .and(warp::any().map(move || swagger_ui_config.clone()))
+        .and_then(routes::documentation::serve_swagger_ui);
+
+    let global_filter = warp::any().map(move || db.clone());
+
+    let v1_filter = global_filter.and(warp::get()).and(warp::path("v1"));
+
+    let get_points = v1_filter
+        .clone()
+        .and(warp::path!("points" / Address))
+        .and_then(routes::v1::points::get_points)
+        .with(trace_route_success("/v1/points/{user}"));
+
+    let cors = warp::cors()
+        .allow_any_origin()
+        .allow_method(warp::http::Method::GET)
+        .allow_header("Content-Type")
+        .max_age(600);
+
+    warp::serve(
+        get_swagger_json
+            .or(get_swagger_ui)
+            .or(get_points)
+            .recover(handle_rejection)
+            .with(cors),
+    )
+    .run((config.host, config.port))
+    .await;
+}

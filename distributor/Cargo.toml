@@ -1,0 +1,25 @@
+[package]
+name = "distributor"
+version = "0.1.0"
+edition = "2021"
+rust-version.workspace = true
+
+[dependencies]
+alloy = { version = "0.9.2", features = ["postgres"] }
+chrono = "0.4.39"
+cynic = "3.9.1"
+deadpool-postgres = "0.14.1"
+futures = "0.3.31"
+metrom-commons = "1.0.0"
+num_enum = "0.7.3"
+reqwest = { version = "0.12.12", features = ["json"] }
+ruint = "1.12.4"
+serde = { version = "1.0.217", features = ["derive"] }
+serde_json = "1.0.138"
+thiserror = "2.0.11"
+tokio = { version = "1.43.0", features = ["macros", "rt-multi-thread"] }
+tokio-postgres = { version = "0.7.12", features = ["with-chrono-0_4"] }
+tracing = "0.1.41"
+
+[build-dependencies]
+cynic-codegen = "3.9.1"
