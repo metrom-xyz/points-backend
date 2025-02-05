@@ -6,6 +6,7 @@ reorg_offset: 10
 subgraphs:
   blocks: https://api.studio.thegraph.com/query/68570/metrom-sepolia-blocks/version/latest
   liquity_v2: https://api.studio.thegraph.com/query/68570/metrom-liquity-sepolia/version/latest
+  amm: https://api.studio.thegraph.com/query/68570/metrom-ambient-sepolia/version/latest
 campaigns:
   - id: 1
     type: debt

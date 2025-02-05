@@ -1,56 +1,43 @@
-use alloy::primitives::{Address, Bytes};
+use alloy::primitives::{Address, Bytes, I256, U256};
 use chrono::{DateTime, NaiveDateTime};
-use num_enum::TryFromPrimitive;
 use serde::Deserialize;
 use thiserror::Error;
-use tokio_postgres::types::{FromSql, ToSql};
 
-#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq, TryFromPrimitive, Deserialize)]
-#[repr(i32)]
-#[serde(rename_all = "camelCase")]
-pub enum CampaignType {
-    Debt = 1,
-    StabilityPoolDeposit = 2,
+use crate::utils::{humanize_u256, sqrt_price_at_tick, HumanizeAmountError};
+
+#[derive(Debug, Deserialize)]
+pub struct DebtTarget {
+    pub collateral: Address,
 }
 
-impl<'a> FromSql<'a> for CampaignType {
-    fn from_sql(
-        ty: &tokio_postgres::types::Type,
-        raw: &'a [u8],
-    ) -> Result<Self, Box<dyn std::error::Error + Sync + Send>> {
-        Ok(<i32 as FromSql>::from_sql(ty, raw)?.try_into()?)
-    }
-
-    tokio_postgres::types::accepts!(INT4);
+#[derive(Debug, Deserialize)]
+pub struct StabilityPoolTarget {
+    pub collateral: Address,
 }
 
-impl ToSql for CampaignType {
-    fn to_sql(
-        &self,
-        ty: &tokio_postgres::types::Type,
-        out: &mut alloy::primitives::bytes::BytesMut,
-    ) -> Result<tokio_postgres::types::IsNull, Box<dyn std::error::Error + Sync + Send>>
-    where
-        Self: Sized,
-    {
-        (*self as i32).to_sql(ty, out)
-    }
+#[derive(Debug, Deserialize)]
+pub struct AmmPoolTarget {
+    pub pool: Address,
+}
 
-    tokio_postgres::types::accepts!(INT4);
-
-    tokio_postgres::types::to_sql_checked!();
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+#[serde(tag = "type")]
+pub enum CampaignTarget {
+    Debt(DebtTarget),
+    StabilityPool(StabilityPoolTarget),
+    AmmPoolLiquidity(AmmPoolTarget),
 }
 
 #[derive(Debug)]
 pub struct Campaign {
     pub id: i32,
-    pub r#type: CampaignType,
     pub from: NaiveDateTime,
     pub to: NaiveDateTime,
     pub updated_at: Option<NaiveDateTime>,
-    pub collateral: Address,
     pub multiplier: f64,
     pub interval_seconds: i32,
+    pub target: CampaignTarget,
 }
 
 #[derive(Error, Debug)]
@@ -65,7 +52,6 @@ impl TryFrom<CampaignConfig> for Campaign {
     fn try_from(value: CampaignConfig) -> Result<Self, Self::Error> {
         Ok(Self {
             id: value.id,
-            r#type: value.r#type,
             from: DateTime::from_timestamp(value.from, 0)
                 .ok_or(FromCampaignConfigError::ConvertTimestamp(value.from))?
                 .naive_utc(),
@@ -73,9 +59,9 @@ impl TryFrom<CampaignConfig> for Campaign {
                 .ok_or(FromCampaignConfigError::ConvertTimestamp(value.to))?
                 .naive_utc(),
             updated_at: None,
-            collateral: value.collateral,
             multiplier: value.multiplier,
             interval_seconds: value.interval_seconds,
+            target: value.target,
         })
     }
 }
@@ -106,6 +92,91 @@ pub struct StabilityPoolUpdate {
     pub delta: f64,
 }
 
+#[derive(Debug)]
+pub struct AmmPool {
+    pub token0_decimals: i32,
+    pub token1_decimals: i32,
+    pub tick: i32,
+}
+
+#[derive(Debug)]
+pub struct AmmPoolPosition {
+    pub id: Bytes,
+    pub owner: Address,
+    pub lower_tick: i32,
+    pub upper_tick: i32,
+    pub liquidity: U256,
+}
+
+impl AmmPoolPosition {
+    pub fn weight(&self, amm_pool: &AmmPool) -> Result<f64, HumanizeAmountError> {
+        let lower_sqrt_price = sqrt_price_at_tick(self.lower_tick);
+        let upper_sqrt_price = sqrt_price_at_tick(self.upper_tick);
+
+        let (token0_tvl, token1_tvl) = if amm_pool.tick < self.lower_tick {
+            // Position is below the current price → holds only token0
+            let numerator = self.liquidity * (upper_sqrt_price - lower_sqrt_price);
+            let denominator = lower_sqrt_price * upper_sqrt_price;
+
+            (
+                humanize_u256(numerator / denominator, amm_pool.token0_decimals as u8)?,
+                0.0,
+            )
+        } else if amm_pool.tick >= self.upper_tick {
+            // Position is above the current price → holds only token1
+
+            (
+                0.0,
+                humanize_u256(
+                    self.liquidity * (upper_sqrt_price - lower_sqrt_price),
+                    amm_pool.token1_decimals as u8,
+                )?,
+            )
+        } else {
+            // Position spans the current tick → holds both token0 and token1
+            let current_pool_sqrt_price = sqrt_price_at_tick(amm_pool.tick);
+
+            let token0_numerator = self.liquidity * (upper_sqrt_price - current_pool_sqrt_price);
+            let token0_denominator = current_pool_sqrt_price * upper_sqrt_price;
+
+            (
+                humanize_u256(
+                    token0_numerator / token0_denominator,
+                    amm_pool.token0_decimals as u8,
+                )?,
+                humanize_u256(
+                    self.liquidity * (current_pool_sqrt_price - lower_sqrt_price),
+                    amm_pool.token1_decimals as u8,
+                )?,
+            )
+        };
+
+        Ok(token0_tvl + token1_tvl)
+    }
+}
+
+#[derive(Debug)]
+pub enum AmmPoolUpdate {
+    Liquidity {
+        position_id: Bytes,
+        owner: Address,
+        lower_tick: i32,
+        upper_tick: i32,
+        delta: I256,
+    },
+    Transfer {
+        position_id: Bytes,
+        to: Address,
+    },
+    Tick(i32),
+}
+
+#[derive(Debug)]
+pub enum Position {
+    Debt(DebtPosition),
+    AmmPool(AmmPoolPosition),
+}
+
 #[derive(Deserialize)]
 pub struct DbConfig {
     pub connection_string: String,
@@ -116,17 +187,18 @@ pub struct DbConfig {
 pub struct SubgraphsConfig {
     pub blocks: String,
     pub liquity_v2: String,
+    pub amm: String,
 }
 
 #[derive(Deserialize)]
 pub struct CampaignConfig {
     pub id: i32,
-    pub r#type: CampaignType,
     pub from: i64,
     pub to: i64,
-    pub collateral: Address,
     pub multiplier: f64,
     pub interval_seconds: i32,
+    #[serde(flatten)]
+    pub target: CampaignTarget,
 }
 
 #[derive(Deserialize)]

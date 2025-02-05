@@ -3,19 +3,27 @@ use std::{
     sync::Arc,
 };
 
-use alloy::primitives::{Address, Bytes};
+use alloy::primitives::{Address, BigIntConversionError, Bytes, I256, U256};
+use chrono::DateTime;
 use metrom_commons::types::LightBlock;
 use thiserror::Error;
 use tokio::task::JoinSet;
 
 use crate::{
     constants::DEFAULT_BLACKLISTED_ADDRESSES,
-    db::{Db, ReadDbError, WriteDbError},
+    db::{Db, GetProcessableCampaignError, ReadDbError, WriteDbError},
     subgraphs::{
+        amm::{
+            AmmSubgraphClient, FetchAmmPoolPositionsAtBlockError, FetchAmmPoolUpdatesInRangeError,
+        },
         blocks::{BlocksSubgraphClient, FetchBlockAtError, FetchLatestBlockError},
         liquity_v2::{LiquityV2SubgraphClient, LiquityV2SubgraphClientError},
     },
-    types::{Campaign, CampaignType, DebtPosition, DebtUpdatePayload},
+    types::{
+        AmmPool, AmmPoolPosition, AmmPoolUpdate, Campaign, CampaignTarget, DebtPosition,
+        DebtUpdatePayload, Position,
+    },
+    utils::HumanizeAmountError,
 };
 
 #[derive(Clone)]
@@ -24,6 +32,7 @@ pub struct UpdateCampaignsParams {
     pub reorg_offset: i32,
     pub blocks_subgraph_client: Arc<BlocksSubgraphClient>,
     pub liquity_v2_subgraph_client: Arc<LiquityV2SubgraphClient>,
+    pub amm_subgraph_client: Arc<AmmSubgraphClient>,
 }
 
 pub struct PositionWithAccounting<P> {
@@ -37,7 +46,7 @@ pub enum UpdateCampaignsError {
     #[error("Could not fetch latest block number with reorg offset, skipping update cycle")]
     LatestValidBlock(#[source] FetchLatestBlockError),
     #[error("Could not get processable campaigns from the database")]
-    GetProcessable(#[source] ReadDbError),
+    GetProcessable(#[source] GetProcessableCampaignError),
 }
 
 #[tracing::instrument(skip_all)]
@@ -72,6 +81,7 @@ pub async fn update_campaigns(
             params.db.clone(),
             params.blocks_subgraph_client.clone(),
             params.liquity_v2_subgraph_client.clone(),
+            params.amm_subgraph_client.clone(),
             latest_valid_block.timestamp.and_utc().timestamp(),
             campaign,
         ));
@@ -99,6 +109,10 @@ pub enum UpdateCampaignError {
     ActivateCampaign(FetchBlockAtError),
     #[error("Could not process debt campaign")]
     ProcessDebtCampaign(#[source] ProcessDebtCampaignError),
+    #[error("Could not process AMM pool liquidity campaign")]
+    ProcessAmmPoolLiquidityCampaign(#[source] ProcessAmmPoolLiquidityCampaignError),
+    #[error("Could not convert next updated at timestamp {0} to date time")]
+    ConvertUpdatedAt(i64),
     #[error("Could not update the campaign in the database")]
     UpdateDatabase(#[source] WriteDbError),
 }
@@ -107,6 +121,7 @@ async fn update_campaign(
     db: Arc<Db>,
     blocks_subgraph_client: Arc<BlocksSubgraphClient>,
     liquity_v2_subgraph_client: Arc<LiquityV2SubgraphClient>,
+    amm_subgraph_client: Arc<AmmSubgraphClient>,
     to_timestamp: i64,
     mut campaign: Campaign,
 ) -> Result<(), UpdateCampaignError> {
@@ -131,7 +146,7 @@ async fn update_campaign(
         // campaign in case it's been activated, and abort
 
         if activation_block.is_some() {
-            db.save_processed_campaign(campaign, vec![], HashMap::new())
+            db.save_processed_campaign(campaign, vec![], None, HashMap::new())
                 .await
                 .map_err(UpdateCampaignError::UpdateDatabase)?;
         }
@@ -139,23 +154,52 @@ async fn update_campaign(
         return Ok(());
     }
 
-    let (updated_positions, distributions) = match campaign.r#type {
-        CampaignType::Debt | CampaignType::StabilityPoolDeposit => {
-            // both are debt-type campaigns
-            process_debt_campaign(
-                db.clone(),
-                liquity_v2_subgraph_client.clone(),
-                activation_block,
-                last_updated_at_timestamp,
-                next_updated_at_timestamp,
-                &mut campaign,
-            )
-            .await
-            .map_err(UpdateCampaignError::ProcessDebtCampaign)?
-        }
+    let campaign_mut_ref = &mut campaign;
+    let (amm_pool, updated_positions, distributions) = match campaign_mut_ref.target {
+        CampaignTarget::Debt(ref target) => process_debt_campaign(
+            db.clone(),
+            liquity_v2_subgraph_client.clone(),
+            activation_block,
+            last_updated_at_timestamp,
+            next_updated_at_timestamp,
+            campaign_mut_ref,
+            target.collateral,
+        )
+        .await
+        .map_err(UpdateCampaignError::ProcessDebtCampaign)?,
+        CampaignTarget::StabilityPool(ref target) => process_debt_campaign(
+            db.clone(),
+            liquity_v2_subgraph_client.clone(),
+            activation_block,
+            last_updated_at_timestamp,
+            next_updated_at_timestamp,
+            campaign_mut_ref,
+            target.collateral,
+        )
+        .await
+        .map_err(UpdateCampaignError::ProcessDebtCampaign)?,
+        CampaignTarget::AmmPoolLiquidity(ref target) => process_amm_pool_liquidity_campaign(
+            db.clone(),
+            amm_subgraph_client.clone(),
+            activation_block,
+            last_updated_at_timestamp,
+            next_updated_at_timestamp,
+            campaign_mut_ref,
+            target.pool,
+        )
+        .await
+        .map_err(UpdateCampaignError::ProcessAmmPoolLiquidityCampaign)?,
     };
 
-    db.save_processed_campaign(campaign, updated_positions, distributions)
+    campaign.updated_at = Some(
+        DateTime::from_timestamp(next_updated_at_timestamp, 0)
+            .ok_or(UpdateCampaignError::ConvertUpdatedAt(
+                next_updated_at_timestamp,
+            ))?
+            .naive_utc(),
+    );
+
+    db.save_processed_campaign(campaign, updated_positions, amm_pool, distributions)
         .await
         .map_err(UpdateCampaignError::UpdateDatabase)
 }
@@ -188,19 +232,17 @@ async fn process_debt_campaign(
     from: i64,
     to: i64,
     campaign: &mut Campaign,
-) -> Result<(Vec<DebtPosition>, HashMap<Address, f64>), ProcessDebtCampaignError> {
+    collateral: Address,
+) -> Result<(Option<AmmPool>, Vec<Position>, HashMap<Address, f64>), ProcessDebtCampaignError> {
     let positions = if let Some(activation_block) = activation_block {
-        if let CampaignType::Debt = campaign.r#type {
+        if let CampaignTarget::Debt(_) = campaign.target {
             liquity_v2_subgraph_client
-                .fetch_debt_positions_at_block(activation_block.number, campaign.collateral)
+                .fetch_debt_positions_at_block(activation_block.number, collateral)
                 .await
                 .map_err(ProcessDebtCampaignError::FetchInitialPositions)?
         } else {
             liquity_v2_subgraph_client
-                .fetch_stability_pool_positions_at_block(
-                    activation_block.number,
-                    campaign.collateral,
-                )
+                .fetch_stability_pool_positions_at_block(activation_block.number, collateral)
                 .await
                 .map_err(ProcessDebtCampaignError::FetchInitialPositions)?
         }
@@ -225,12 +267,12 @@ async fn process_debt_campaign(
         })
         .collect();
 
-    if let CampaignType::Debt = campaign.r#type {
+    if let CampaignTarget::Debt(_) = campaign.target {
         fetch_and_process_debt_updates(
             liquity_v2_subgraph_client,
             from,
             to,
-            campaign.collateral,
+            collateral,
             &mut positions,
         )
         .await
@@ -240,7 +282,7 @@ async fn process_debt_campaign(
             liquity_v2_subgraph_client,
             from,
             to,
-            campaign.collateral,
+            collateral,
             &mut positions,
         )
         .await
@@ -256,10 +298,10 @@ async fn process_debt_campaign(
             *points += position.minimum_weight_in_period * campaign.multiplier;
         }
 
-        updated_positions.push(position.inner);
+        updated_positions.push(Position::Debt(position.inner));
     }
 
-    Ok((updated_positions, distributions))
+    Ok((None, updated_positions, distributions))
 }
 
 #[derive(Error, Debug)]
@@ -389,4 +431,153 @@ async fn fetch_and_process_stability_pool_updates(
     }
 
     Ok(())
+}
+
+#[derive(Error, Debug)]
+pub enum ProcessAmmPoolLiquidityCampaignError {
+    #[error("Could not fetch initial AMM pool state and positions for campaign with id {0}")]
+    FetchInitialPoolAndPositions(#[source] FetchAmmPoolPositionsAtBlockError),
+    #[error("Could not fetch AMM pool state and positions for campaign with id {0}")]
+    GetPoolAndPositions(#[source] ReadDbError),
+    #[error("Could not get weight for position with id {0}")]
+    GetWeight(#[source] HumanizeAmountError),
+    #[error("Could not fetch and process the campaign's debt updates")]
+    FetchUpdatesInRange(#[source] FetchAmmPoolUpdatesInRangeError),
+    #[error("Invalid delta {0}")]
+    InvalidDelta(I256, #[source] BigIntConversionError),
+    #[error("Tried to burn from non existing position")]
+    NegativeRemoval(#[source] BigIntConversionError),
+    #[error("Tried to burn more than allowed on position")]
+    RemoveMoreThanAllowed,
+}
+
+// TODO: take into account only positions that are in range
+async fn process_amm_pool_liquidity_campaign(
+    db: Arc<Db>,
+    amm_subgraph_client: Arc<AmmSubgraphClient>,
+    activation_block: Option<LightBlock>,
+    from: i64,
+    to: i64,
+    campaign: &mut Campaign,
+    pool_address: Address,
+) -> Result<
+    (Option<AmmPool>, Vec<Position>, HashMap<Address, f64>),
+    ProcessAmmPoolLiquidityCampaignError,
+> {
+    let (mut amm_pool, initial_positions) = if let Some(activation_block) = activation_block {
+        amm_subgraph_client
+            .fetch_amm_pool_and_positions_at_block(activation_block.number, pool_address)
+            .await
+            .map_err(ProcessAmmPoolLiquidityCampaignError::FetchInitialPoolAndPositions)?
+    } else {
+        db.get_campaign_amm_pool_and_positions(campaign.id)
+            .await
+            .map_err(ProcessAmmPoolLiquidityCampaignError::GetPoolAndPositions)?
+    };
+
+    let mut positions: HashMap<Bytes, PositionWithAccounting<AmmPoolPosition>> = HashMap::new();
+    for position in initial_positions.into_iter() {
+        let weight = position
+            .weight(&amm_pool)
+            .map_err(ProcessAmmPoolLiquidityCampaignError::GetWeight)?;
+
+        positions.insert(
+            position.id.clone(),
+            PositionWithAccounting {
+                inner: position,
+                minimum_weight_in_period: weight,
+                eligible: true,
+            },
+        );
+    }
+
+    let updates = amm_subgraph_client
+        .fetch_amm_pool_updates_in_range(from, to, pool_address)
+        .await
+        .map_err(ProcessAmmPoolLiquidityCampaignError::FetchUpdatesInRange)?;
+
+    for update in updates.into_iter() {
+        match update {
+            AmmPoolUpdate::Liquidity {
+                position_id,
+                owner,
+                lower_tick,
+                upper_tick,
+                delta,
+            } => {
+                match positions.entry(position_id.clone()) {
+                    Entry::Occupied(mut entry) => {
+                        let position = entry.get_mut();
+
+                        let absolute_delta: U256 = delta.abs().try_into().map_err(|err| {
+                            ProcessAmmPoolLiquidityCampaignError::InvalidDelta(delta, err)
+                        })?;
+
+                        if delta.is_negative() {
+                            position.inner.liquidity =
+                                position.inner.liquidity.checked_sub(absolute_delta).ok_or(
+                                    ProcessAmmPoolLiquidityCampaignError::RemoveMoreThanAllowed,
+                                )?;
+                        } else {
+                            position.inner.liquidity += absolute_delta;
+                        }
+
+                        let new_weight = position
+                            .inner
+                            .weight(&amm_pool)
+                            .map_err(ProcessAmmPoolLiquidityCampaignError::GetWeight)?;
+
+                        if new_weight < position.minimum_weight_in_period {
+                            position.minimum_weight_in_period = new_weight;
+                        }
+                    }
+                    Entry::Vacant(entry) => {
+                        let resolved_delta: U256 = delta
+                            .try_into()
+                            .map_err(ProcessAmmPoolLiquidityCampaignError::NegativeRemoval)?;
+
+                        let position = AmmPoolPosition {
+                            id: position_id,
+                            owner,
+                            lower_tick,
+                            upper_tick,
+                            liquidity: resolved_delta,
+                        };
+
+                        let weight = position
+                            .weight(&amm_pool)
+                            .map_err(ProcessAmmPoolLiquidityCampaignError::GetWeight)?;
+
+                        entry.insert(PositionWithAccounting {
+                            inner: position,
+                            minimum_weight_in_period: weight,
+                            eligible: false,
+                        });
+                    }
+                };
+            }
+            AmmPoolUpdate::Transfer { position_id, to } => {
+                if let Entry::Occupied(entry) = positions.entry(position_id) {
+                    let position = entry.into_mut();
+                    position.inner.owner = to;
+                    position.eligible = false;
+                }
+            }
+            AmmPoolUpdate::Tick(new_tick) => amm_pool.tick = new_tick,
+        }
+    }
+
+    let mut updated_positions = vec![];
+    let mut distributions = HashMap::new();
+
+    for position in positions.into_values() {
+        if position.eligible && !DEFAULT_BLACKLISTED_ADDRESSES.contains(&position.inner.owner) {
+            let points = distributions.entry(position.inner.owner).or_default();
+            *points += position.minimum_weight_in_period * campaign.multiplier;
+        }
+
+        updated_positions.push(Position::AmmPool(position.inner));
+    }
+
+    Ok((Some(amm_pool), updated_positions, distributions))
 }

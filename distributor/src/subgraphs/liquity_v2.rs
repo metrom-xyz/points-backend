@@ -14,11 +14,10 @@ use thiserror::Error;
 
 use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
-    subgraphs::humanize_i256,
+    subgraphs::SortableUpdate,
     types::{DebtPosition, DebtUpdate, DebtUpdatePayload, StabilityPoolUpdate},
+    utils::{humanize_i256, humanize_u256, HumanizeAmountError},
 };
-
-use super::{humanize_u256, HumanizeAmountError};
 
 // common query structs
 
@@ -208,11 +207,6 @@ struct StabilityPoolUpdatesInRangeByCollateralQuery {
     stability_pool_debt_changes: Vec<StabilityPoolDebtChange>,
 }
 
-pub struct SortableUpdate<U> {
-    pub event_id: Bytes,
-    pub update: U,
-}
-
 #[derive(Error, Debug)]
 pub enum LiquityV2SubgraphClientError {
     #[error("An error occurred when executing the subgraph query")]
@@ -270,7 +264,7 @@ impl LiquityV2SubgraphClient {
                 positions.push(DebtPosition {
                     id: trove.id.0,
                     owner: trove.owner.0,
-                    debt: humanize_u256(trove.minted_debt.0)
+                    debt: humanize_u256(trove.minted_debt.0, 18)
                         .map_err(LiquityV2SubgraphClientError::HumanizeAmount)?,
                 });
             }
@@ -338,12 +332,12 @@ impl LiquityV2SubgraphClient {
 
             for minted_debt_change in minted_debt_changes.into_iter() {
                 updates.push(SortableUpdate {
-                    event_id: minted_debt_change.id.0,
+                    update_id: minted_debt_change.id.0,
                     update: DebtUpdate {
                         position_id: minted_debt_change.trove.id.0,
                         payload: DebtUpdatePayload::Change {
                             owner: minted_debt_change.trove.owner.0,
-                            delta: humanize_i256(minted_debt_change.delta.0)
+                            delta: humanize_i256(minted_debt_change.delta.0, 18)
                                 .map_err(LiquityV2SubgraphClientError::HumanizeAmount)?,
                         },
                     },
@@ -352,7 +346,7 @@ impl LiquityV2SubgraphClient {
 
             for trove_transfer in trove_transfers.into_iter() {
                 updates.push(SortableUpdate {
-                    event_id: trove_transfer.id.0,
+                    update_id: trove_transfer.id.0,
                     update: DebtUpdate {
                         position_id: trove_transfer.trove.id.0,
                         payload: DebtUpdatePayload::TroveTransfer {
@@ -367,7 +361,7 @@ impl LiquityV2SubgraphClient {
             }
         }
 
-        updates.sort_by_key(|update| update.event_id.clone());
+        updates.sort_by_key(|update| update.update_id.clone());
 
         Ok(updates.into_iter().map(|update| update.update).collect())
     }
@@ -406,7 +400,7 @@ impl LiquityV2SubgraphClient {
                 positions.push(DebtPosition {
                     id: subgraph_position.id.0,
                     owner: subgraph_position.owner.0,
-                    debt: humanize_u256(subgraph_position.tvl.0)
+                    debt: humanize_u256(subgraph_position.tvl.0, 18)
                         .map_err(LiquityV2SubgraphClientError::HumanizeAmount)?,
                 });
             }
@@ -465,11 +459,11 @@ impl LiquityV2SubgraphClient {
 
             for stability_pool_debt_change in stability_pool_debt_changes.into_iter() {
                 updates.push(SortableUpdate {
-                    event_id: stability_pool_debt_change.id.0,
+                    update_id: stability_pool_debt_change.id.0,
                     update: StabilityPoolUpdate {
                         position_id: stability_pool_debt_change.position.id.0,
                         owner: stability_pool_debt_change.position.owner.0,
-                        delta: humanize_i256(stability_pool_debt_change.delta.0)
+                        delta: humanize_i256(stability_pool_debt_change.delta.0, 18)
                             .map_err(LiquityV2SubgraphClientError::HumanizeAmount)?,
                     },
                 });
@@ -480,7 +474,7 @@ impl LiquityV2SubgraphClient {
             }
         }
 
-        updates.sort_by_key(|update| update.event_id.clone());
+        updates.sort_by_key(|update| update.update_id.clone());
 
         Ok(updates.into_iter().map(|update| update.update).collect())
     }

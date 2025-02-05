@@ -11,7 +11,6 @@ cynic = "3.9.1"
 deadpool-postgres = "0.14.1"
 futures = "0.3.31"
 metrom-commons = "1.0.0"
-num_enum = "0.7.3"
 reqwest = { version = "0.12.12", features = ["json"] }
 ruint = "1.12.4"
 serde = { version = "1.0.217", features = ["derive"] }

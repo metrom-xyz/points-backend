@@ -3,12 +3,13 @@ mod db;
 mod subgraphs;
 mod tasks;
 mod types;
+mod utils;
 
 use std::sync::Arc;
 
 use futures::FutureExt;
 use metrom_commons::cron_scheduler::CronScheduler;
-use subgraphs::liquity_v2::LiquityV2SubgraphClient;
+use subgraphs::{amm::AmmSubgraphClient, liquity_v2::LiquityV2SubgraphClient};
 
 use crate::{
     db::Db, subgraphs::blocks::BlocksSubgraphClient, tasks::UpdateCampaignsParams, types::Config,
@@ -46,6 +47,10 @@ pub async fn start() {
         .map(Arc::new)
         .expect("Could not build Liquity v2 subgraph client");
 
+    let amm_subgraph_client = AmmSubgraphClient::new(config.subgraphs.amm)
+        .map(Arc::new)
+        .expect("Could not build AMM subgraph client");
+
     let res = CronScheduler::start(
         config.update_schedule,
         UpdateCampaignsParams {
@@ -53,6 +58,7 @@ pub async fn start() {
             reorg_offset: config.reorg_offset,
             blocks_subgraph_client,
             liquity_v2_subgraph_client,
+            amm_subgraph_client,
         },
         |_, params| {
             async move {
