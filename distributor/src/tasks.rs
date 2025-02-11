@@ -125,7 +125,7 @@ async fn update_campaign(
     to_timestamp: i64,
     mut campaign: Campaign,
 ) -> Result<(), UpdateCampaignError> {
-    let activation_block = if let None = campaign.updated_at {
+    let activation_block = if campaign.updated_at.is_none() {
         Some(
             activate_campaign(blocks_subgraph_client.clone(), &mut campaign)
                 .await
