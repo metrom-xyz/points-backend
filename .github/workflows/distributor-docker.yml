@@ -2,11 +2,11 @@ name: Distributor Docker
 on:
   push:
     tags:
-      - liquity-v2-distributor/distributor/v*
+      - lv2d/distributor/v*
 env:
   REGISTRY: ghcr.io
   ORG_NAME: metrom-xyz
-  IMAGE_NAME: liquity-v2-distributor/distributor
+  IMAGE_NAME: lv2d/distributor
 jobs:
   build-and-push:
     runs-on: ubuntu-latest
@@ -29,7 +29,7 @@ jobs:
         uses: docker/metadata-action@v3
         with:
           tags: |
-            type=match,pattern=liquity-v2-distributor/distributor-(.*),group=1
+            type=match,pattern=lv2d/distributor-(.*),group=1
             type=sha,prefix=
           images: ${{ env.REGISTRY }}/${{ env.ORG_NAME }}/${{ env.IMAGE_NAME }}
       - name: Build and push Docker image

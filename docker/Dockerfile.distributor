@@ -16,7 +16,7 @@ RUN apt-get install -y openssl
 RUN apt-get install -y ca-certificates
 RUN update-ca-certificates
 
-COPY --from=builder /metrom/target/release/distributor /liquity-v2-distributor/distributor
+COPY --from=builder /metrom/target/release/distributor /lv2d/distributor
 
 ARG CONFIG_PATH
 ENV CONFIG_PATH=$CONFIG_PATH
@@ -24,8 +24,8 @@ ENV CONFIG_PATH=$CONFIG_PATH
 ARG LOG_LEVEL
 ENV LOG_LEVEL=$LOG_LEVEL
 
-RUN groupadd -r metrom-liquity-v2-distributor-distributor-runners
-RUN useradd -r -g metrom-liquity-v2-distributor-distributor-runners metrom-liquity-v2-distributor-distributor-runner
-USER metrom-liquity-v2-distributor-distributor-runner
+RUN groupadd -r metrom-lv2d-distributor-runners
+RUN useradd -r -g metrom-lv2d-distributor-runners metrom-lv2d-distributor-runner
+USER metrom-lv2d-distributor-runner
 
-CMD ["./liquity-v2-distributor/distributor"]
+CMD ["./lv2d/distributor"]
