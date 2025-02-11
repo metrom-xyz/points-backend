@@ -16,8 +16,8 @@ use crate::db::Db;
 #[derive(OpenApi)]
 #[openapi(
     info(
-        title = "Metrom Quill points API",
-        description = "Metrom Quill points API",
+        title = "Metrom Liquity v2 points API",
+        description = "Metrom Liquity v2 points API",
         contact(name = "Metrom team", email = "tech@metrom.xyz",)
     ),
     nest(

@@ -7,4 +7,4 @@ services:
     environment:
       POSTGRES_USER: user
       POSTGRES_PASSWORD: password
-      POSTGRES_DB: quill-distributor
+      POSTGRES_DB: liquity-v2-distributor

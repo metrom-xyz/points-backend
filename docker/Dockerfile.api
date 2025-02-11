@@ -16,7 +16,7 @@ RUN apt-get install -y openssl
 RUN apt-get install -y ca-certificates
 RUN update-ca-certificates
 
-COPY --from=builder /metrom/target/release/api /quill-api
+COPY --from=builder /metrom/target/release/api /liquity-v2-distributor/api
 
 ARG CONFIG_PATH
 ENV CONFIG_PATH=$CONFIG_PATH
@@ -24,8 +24,8 @@ ENV CONFIG_PATH=$CONFIG_PATH
 ARG LOG_LEVEL
 ENV LOG_LEVEL=$LOG_LEVEL
 
-RUN groupadd -r metrom-quill-api-runners
-RUN useradd -r -g metrom-quill-api-runners metrom-quill-api-runner
-USER metrom-quill-api-runner
+RUN groupadd -r metrom-liquity-v2-distributor-api-runners
+RUN useradd -r -g metrom-liquity-v2-distributor-api-runners metrom-liquity-v2-distributor-api-runner
+USER metrom-liquity-v2-distributor-api-runner
 
-CMD ["/quill-api"]
+CMD ["/liquity-v2-distributor/api"]

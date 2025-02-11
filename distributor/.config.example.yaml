@@ -1,5 +1,5 @@
 db:
-  connection_string: postgresql://user:password@localhost:5432/quill-distributor
+  connection_string: postgresql://user:password@localhost:5432/liquity-v2-distributor
   # ca_certificate_path: /foo/bar
 update_schedule: "*/30 * * * * *"
 reorg_offset: 10
@@ -15,10 +15,10 @@ campaigns:
     collateral: "0x2442ca14d1217b4dd503e47dfdf79b774b56ea89"
     multiplier: 1
     interval_seconds: 300 # 5 minutes
-  - id: 1
+  - id: 2
     type: stability-pool
     from: 1738540800
     to: 1738627200
     collateral: "0x2442ca14d1217b4dd503e47dfdf79b774b56ea89"
-    multiplier: 1
+    multiplier: 2
     interval_seconds: 300 # 5 minutes

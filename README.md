@@ -14,10 +14,10 @@
 
 <p align="center">
     <img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="License: GPL v3">
-    <img src="https://github.com/metrom-xyz/quill-backend/actions/workflows/ci.yml/badge.svg" alt="CI">
+    <img src="https://github.com/metrom-xyz/liquity-v2-backend/actions/workflows/ci.yml/badge.svg" alt="CI">
 </p>
 
-# Metrom Quill Backend
+# Metrom Liquity v2 Backend
 
-This is a Rust workspace containing a custom built backend to allow Quill to
-distribute points before their TGE.
+This is a Rust workspace containing a custom built backend to allow Liquity v2
+forks to distribute points before their TGE.
