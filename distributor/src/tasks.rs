@@ -29,7 +29,9 @@ use crate::{
 #[derive(Clone)]
 pub struct UpdateCampaignsParams {
     pub db: Arc<Db>,
+    pub chain_id: i32,
     pub reorg_offset: i32,
+    pub brand: String,
     pub blocks_subgraph_client: Arc<BlocksSubgraphClient>,
     pub liquity_v2_subgraph_client: Arc<LiquityV2SubgraphClient>,
     pub amm_subgraph_client: Arc<AmmSubgraphClient>,
@@ -50,7 +52,7 @@ pub enum UpdateCampaignsError {
 }
 
 #[tracing::instrument(skip_all)]
-pub async fn update_campaigns(
+pub async fn update_campaigns_in_chain_for_brand(
     params: Arc<UpdateCampaignsParams>,
 ) -> Result<(), UpdateCampaignsError> {
     let latest_valid_block = params
@@ -61,15 +63,17 @@ pub async fn update_campaigns(
 
     let processable_campaigns = params
         .db
-        .get_processable_campaigns(&latest_valid_block.timestamp)
+        .get_processable_campaigns(
+            params.chain_id,
+            params.brand.clone(),
+            &latest_valid_block.timestamp,
+        )
         .await
         .map_err(UpdateCampaignsError::GetProcessable)?;
 
-    if !processable_campaigns.is_empty() {
-        tracing::info!(
-            "{} campaign(s) are in an processable state",
-            processable_campaigns.len()
-        );
+    let processable_campaigns_amount = processable_campaigns.len();
+    if processable_campaigns_amount > 0 {
+        tracing::info!("{processable_campaigns_amount} campaign(s) are in a processable state");
     } else {
         tracing::info!("No processable campaigns found, returning early");
         return Ok(());
@@ -99,6 +103,8 @@ pub async fn update_campaigns(
             }
         };
     }
+
+    tracing::info!("{processable_campaigns_amount} campaign(s) have been processed",);
 
     Ok(())
 }
@@ -247,7 +253,7 @@ async fn process_debt_campaign(
                 .map_err(ProcessDebtCampaignError::FetchInitialPositions)?
         }
     } else {
-        db.get_campaign_debt_positions(campaign.id)
+        db.get_campaign_debt_positions(campaign.chain_id, campaign.id)
             .await
             .map_err(ProcessDebtCampaignError::GetPositions)?
     };
@@ -470,7 +476,7 @@ async fn process_amm_pool_liquidity_campaign(
             .await
             .map_err(ProcessAmmPoolLiquidityCampaignError::FetchInitialPoolAndPositions)?
     } else {
-        db.get_campaign_amm_pool_and_positions(campaign.id)
+        db.get_campaign_amm_pool_and_positions(campaign.chain_id, campaign.id)
             .await
             .map_err(ProcessAmmPoolLiquidityCampaignError::GetPoolAndPositions)?
     };
