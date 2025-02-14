@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use alloy::primitives::{Address, Bytes, I256, U256};
 use chrono::{DateTime, NaiveDateTime};
 use serde::Deserialize;
@@ -31,7 +33,9 @@ pub enum CampaignTarget {
 
 #[derive(Debug)]
 pub struct Campaign {
+    pub chain_id: i32,
     pub id: i32,
+    pub brand: String,
     pub from: NaiveDateTime,
     pub to: NaiveDateTime,
     pub updated_at: Option<NaiveDateTime>,
@@ -46,22 +50,30 @@ pub enum FromCampaignConfigError {
     ConvertTimestamp(i64),
 }
 
-impl TryFrom<CampaignConfig> for Campaign {
+impl TryFrom<(i32, String, CampaignConfig)> for Campaign {
     type Error = FromCampaignConfigError;
 
-    fn try_from(value: CampaignConfig) -> Result<Self, Self::Error> {
+    fn try_from(
+        (chain_id, brand, campaign_config): (i32, String, CampaignConfig),
+    ) -> Result<Self, Self::Error> {
         Ok(Self {
-            id: value.id,
-            from: DateTime::from_timestamp(value.from, 0)
-                .ok_or(FromCampaignConfigError::ConvertTimestamp(value.from))?
+            chain_id,
+            id: campaign_config.id,
+            brand,
+            from: DateTime::from_timestamp(campaign_config.from, 0)
+                .ok_or(FromCampaignConfigError::ConvertTimestamp(
+                    campaign_config.from,
+                ))?
                 .naive_utc(),
-            to: DateTime::from_timestamp(value.to, 0)
-                .ok_or(FromCampaignConfigError::ConvertTimestamp(value.to))?
+            to: DateTime::from_timestamp(campaign_config.to, 0)
+                .ok_or(FromCampaignConfigError::ConvertTimestamp(
+                    campaign_config.to,
+                ))?
                 .naive_utc(),
             updated_at: None,
-            multiplier: value.multiplier,
-            interval_seconds: value.interval_seconds,
-            target: value.target,
+            multiplier: campaign_config.multiplier,
+            interval_seconds: campaign_config.interval_seconds,
+            target: campaign_config.target,
         })
     }
 }
@@ -184,8 +196,7 @@ pub struct DbConfig {
 }
 
 #[derive(Deserialize)]
-pub struct SubgraphsConfig {
-    pub blocks: String,
+pub struct LiquityV2SubgraphsConfig {
     pub liquity_v2: String,
     pub amm: String,
 }
@@ -202,10 +213,21 @@ pub struct CampaignConfig {
 }
 
 #[derive(Deserialize)]
+pub struct BrandConfig {
+    pub subgraphs: LiquityV2SubgraphsConfig,
+    pub campaigns: Vec<CampaignConfig>,
+}
+
+#[derive(Deserialize)]
+pub struct ChainConfig {
+    pub blocks_subgraph_url: String,
+    pub brands: HashMap<String, BrandConfig>,
+}
+
+#[derive(Deserialize)]
 pub struct Config {
     pub db: DbConfig,
     pub update_schedule: String,
     pub reorg_offset: i32,
-    pub subgraphs: SubgraphsConfig,
-    pub campaigns: Vec<CampaignConfig>,
+    pub chains: HashMap<i32, ChainConfig>,
 }

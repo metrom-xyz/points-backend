@@ -54,9 +54,9 @@ pub async fn start() {
 
     let get_points = v1_filter
         .clone()
-        .and(warp::path!("points" / Address))
+        .and(warp::path!(i32 / String / "points" / Address))
         .and_then(routes::v1::points::get_points)
-        .with(trace_route_success("/v1/points/{user}"));
+        .with(trace_route_success("/v1/{chainId}/{brand}/points/{user}"));
 
     let cors = warp::cors()
         .allow_any_origin()

@@ -58,6 +58,8 @@ impl Db {
 
     pub async fn store_campaigns(&self, campaigns: Vec<Campaign>) -> Result<u64, WriteDbError> {
         struct StoreCampaignsParams {
+            chain_ids: Vec<i32>,
+            brands: Vec<String>,
             ids: Vec<i32>,
             froms: Vec<NaiveDateTime>,
             tos: Vec<NaiveDateTime>,
@@ -66,6 +68,7 @@ impl Db {
         }
 
         struct StoreTargetsParams {
+            chain_ids: Vec<i32>,
             campaign_ids: Vec<i32>,
             addresses: Vec<FixedBytes<20>>,
         }
@@ -79,6 +82,8 @@ impl Db {
 
         let mut params = StoreParams {
             campaigns: StoreCampaignsParams {
+                chain_ids: vec![],
+                brands: vec![],
                 ids: vec![],
                 froms: vec![],
                 tos: vec![],
@@ -86,21 +91,26 @@ impl Db {
                 interval_seconds: vec![],
             },
             debt_targets: StoreTargetsParams {
+                chain_ids: vec![],
                 campaign_ids: vec![],
                 addresses: vec![],
             },
             stability_pool_targets: StoreTargetsParams {
+                chain_ids: vec![],
                 campaign_ids: vec![],
                 addresses: vec![],
             },
             amm_pool_targets: StoreTargetsParams {
+                chain_ids: vec![],
                 campaign_ids: vec![],
                 addresses: vec![],
             },
         };
 
         for campaign in campaigns.into_iter() {
+            params.campaigns.chain_ids.push(campaign.chain_id);
             params.campaigns.ids.push(campaign.id);
+            params.campaigns.brands.push(campaign.brand);
             params.campaigns.froms.push(campaign.from);
             params.campaigns.tos.push(campaign.to);
             params.campaigns.multipliers.push(campaign.multiplier);
@@ -111,10 +121,15 @@ impl Db {
 
             match campaign.target {
                 CampaignTarget::Debt(target) => {
+                    params.debt_targets.chain_ids.push(campaign.chain_id);
                     params.debt_targets.campaign_ids.push(campaign.id);
                     params.debt_targets.addresses.push(target.collateral.0);
                 }
                 CampaignTarget::StabilityPool(target) => {
+                    params
+                        .stability_pool_targets
+                        .chain_ids
+                        .push(campaign.chain_id);
                     params.stability_pool_targets.campaign_ids.push(campaign.id);
                     params
                         .stability_pool_targets
@@ -122,6 +137,7 @@ impl Db {
                         .push(target.collateral.0);
                 }
                 CampaignTarget::AmmPoolLiquidity(target) => {
+                    params.amm_pool_targets.chain_ids.push(campaign.chain_id);
                     params.amm_pool_targets.campaign_ids.push(campaign.id);
                     params.amm_pool_targets.addresses.push(target.pool.0);
                 }
@@ -133,13 +149,15 @@ impl Db {
             .await
             .map_err(WriteDbError::Connect)?
             .execute(
-                "INSERT INTO campaigns(id, \"from\", \"to\", multiplier, interval_seconds)
-                SELECT id, \"from\", \"to\", multiplier, interval_seconds
-                FROM UNNEST($1::INTEGER[], $2::TIMESTAMP[], $3::TIMESTAMP[], $4::DOUBLE PRECISION[], $5::INTEGER[])
-                AS t(id, \"from\", \"to\", multiplier, interval_seconds)
-                ON CONFLICT (id) DO NOTHING",
+                "INSERT INTO campaigns(chain_id, id, brand, \"from\", \"to\", multiplier, interval_seconds)
+                SELECT chain_id, id, brand, \"from\", \"to\", multiplier, interval_seconds
+                FROM UNNEST($1::INTEGER[], $2::INTEGER[], $3::VARCHAR[], $4::TIMESTAMP[], $5::TIMESTAMP[], $6::DOUBLE PRECISION[], $7::INTEGER[])
+                AS t(chain_id, id, brand, \"from\", \"to\", multiplier, interval_seconds)
+                ON CONFLICT (chain_id, id) DO NOTHING",
                 &[
+                    &params.campaigns.chain_ids,
                     &params.campaigns.ids,
+                    &params.campaigns.brands,
                     &params.campaigns.froms,
                     &params.campaigns.tos,
                     &params.campaigns.multipliers,
@@ -154,12 +172,13 @@ impl Db {
             .await
             .map_err(WriteDbError::Connect)?
             .execute(
-                "INSERT INTO debt_targets(campaign_id, collateral_address)
-                SELECT id, collateral_address
-                FROM UNNEST($1::INTEGER[], $2::BYTEA[])
-                AS t(id, collateral_address)
-                ON CONFLICT (campaign_id) DO NOTHING",
+                "INSERT INTO debt_targets(chain_id, campaign_id, collateral_address)
+                SELECT chain_id, id, collateral_address
+                FROM UNNEST($1::INTEGER[], $2::INTEGER[], $3::BYTEA[])
+                AS t(chain_id, id, collateral_address)
+                ON CONFLICT (chain_id, campaign_id) DO NOTHING",
                 &[
+                    &params.debt_targets.chain_ids,
                     &params.debt_targets.campaign_ids,
                     &params.debt_targets.addresses,
                 ],
@@ -172,12 +191,13 @@ impl Db {
             .await
             .map_err(WriteDbError::Connect)?
             .execute(
-                "INSERT INTO stability_pool_targets(campaign_id, collateral_address)
-                SELECT id, collateral_address
-                FROM UNNEST($1::INTEGER[], $2::BYTEA[])
-                AS t(id, collateral_address)
-                ON CONFLICT (campaign_id) DO NOTHING",
+                "INSERT INTO stability_pool_targets(chain_id, campaign_id, collateral_address)
+                SELECT chain_id, id, collateral_address
+                FROM UNNEST($1::INTEGER[], $2::INTEGER[], $3::BYTEA[])
+                AS t(chain_id, id, collateral_address)
+                ON CONFLICT (chain_id, campaign_id) DO NOTHING",
                 &[
+                    &params.stability_pool_targets.chain_ids,
                     &params.stability_pool_targets.campaign_ids,
                     &params.stability_pool_targets.addresses,
                 ],
@@ -190,12 +210,13 @@ impl Db {
             .await
             .map_err(WriteDbError::Connect)?
             .execute(
-                "INSERT INTO amm_pool_targets(campaign_id, pool_address)
-                SELECT id, pool_address
-                FROM UNNEST($1::INTEGER[], $2::BYTEA[])
-                AS t(id, pool_address)
-                ON CONFLICT (campaign_id) DO NOTHING",
+                "INSERT INTO amm_pool_targets(chain_id, campaign_id, pool_address)
+                SELECT chain_id, id, pool_address
+                FROM UNNEST($1::INTEGER[], $2::INTEGER[], $3::BYTEA[])
+                AS t(chain_id, id, pool_address)
+                ON CONFLICT (chain_id, campaign_id) DO NOTHING",
                 &[
+                    &params.amm_pool_targets.chain_ids,
                     &params.amm_pool_targets.campaign_ids,
                     &params.amm_pool_targets.addresses,
                 ],
@@ -208,6 +229,8 @@ impl Db {
 
     pub async fn get_processable_campaigns(
         &self,
+        chain_id: i32,
+        brand: String,
         update_time: &NaiveDateTime,
     ) -> Result<Vec<Campaign>, GetProcessableCampaignError> {
         let rows = self
@@ -217,7 +240,9 @@ impl Db {
             .map_err(ReadDbError::Connect)?
             .query_typed(
                 "SELECT 
+                    c.chain_id,
                     c.id,
+                    c.brand,
                     c.from,
                     c.to,
                     c.multiplier,
@@ -228,11 +253,20 @@ impl Db {
                     at.pool_address AS amm_pool_address
                 FROM campaigns c
                     LEFT JOIN debt_targets dt ON c.id = dt.campaign_id
+                        AND c.chain_id = dt.chain_id
                     LEFT JOIN stability_pool_targets st ON c.id = st.campaign_id
+                        AND c.chain_id = st.chain_id
                     LEFT JOIN amm_pool_targets at ON c.id = at.campaign_id
-                WHERE c.from <= $1
+                        AND c.chain_id = at.chain_id
+                WHERE c.chain_id = $1
+                    AND c.brand = $2
+                    AND c.from <= $3
                     AND (c.updated_at IS NULL OR c.updated_at < c.to)",
-                &[(&update_time, Type::TIMESTAMP)],
+                &[
+                    (&chain_id, Type::INT4),
+                    (&brand, Type::VARCHAR),
+                    (&update_time, Type::TIMESTAMP),
+                ],
             )
             .await
             .map_err(ReadDbError::Fetch)?;
@@ -267,7 +301,9 @@ impl Db {
             };
 
             campaigns.push(Campaign {
+                chain_id: row.try_get("chain_id").map_err(ReadDbError::Extract)?,
                 id,
+                brand: row.try_get("brand").map_err(ReadDbError::Extract)?,
                 from: row.try_get("from").map_err(ReadDbError::Extract)?,
                 to: row.try_get("to").map_err(ReadDbError::Extract)?,
                 multiplier: row.try_get("multiplier").map_err(ReadDbError::Extract)?,
@@ -284,6 +320,7 @@ impl Db {
 
     pub async fn get_campaign_debt_positions(
         &self,
+        chain_id: i32,
         campaign_id: i32,
     ) -> Result<Vec<DebtPosition>, ReadDbError> {
         let rows = self
@@ -292,8 +329,8 @@ impl Db {
             .await
             .map_err(ReadDbError::Connect)?
             .query_typed(
-                "SELECT id, owner, debt FROM debt_positions WHERE campaign_id = $1",
-                &[(&campaign_id, Type::INT4)],
+                "SELECT id, owner, debt FROM debt_positions WHERE chain_id = $1 AND campaign_id = $2",
+                &[(&chain_id, Type::INT4), (&campaign_id, Type::INT4)],
             )
             .await
             .map_err(ReadDbError::Fetch)?;
@@ -313,6 +350,7 @@ impl Db {
 
     pub async fn get_campaign_amm_pool_and_positions(
         &self,
+        chain_id: i32,
         campaign_id: i32,
     ) -> Result<(AmmPool, Vec<AmmPoolPosition>), ReadDbError> {
         let row = self
@@ -321,8 +359,8 @@ impl Db {
             .await
             .map_err(ReadDbError::Connect)?
             .query_one(
-                "SELECT token0_decimals, token1_decimals, tick FROM amm_pools WHERE campaign_id = $1",
-                &[&campaign_id],
+                "SELECT token0_decimals, token1_decimals, tick FROM amm_pools WHERE chain_id = $1 AND campaign_id = $2",
+                &[&chain_id, &campaign_id],
             )
             .await
             .map_err(ReadDbError::Fetch)?;
@@ -350,8 +388,9 @@ impl Db {
                         upper_tick,
                         liquidity
                     FROM amm_pool_positions
-                        WHERE campaign_id = $1",
-                &[(&campaign_id, Type::INT4)],
+                    WHERE chain_id = $1
+                        AND campaign_id = $2",
+                &[(&chain_id, Type::INT4), (&campaign_id, Type::INT4)],
             )
             .await
             .map_err(ReadDbError::Fetch)?;
@@ -405,14 +444,19 @@ impl Db {
 
             transaction
                 .execute(
-                    "INSERT INTO distributions(campaign_id, account, amount)
-                    SELECT $1, account, amount
-                    FROM UNNEST($2::BYTEA[], $3::DOUBLE PRECISION[])
+                    "INSERT INTO distributions(chain_id, campaign_id, account, amount)
+                    SELECT $1, $2, account, amount
+                    FROM UNNEST($3::BYTEA[], $4::DOUBLE PRECISION[])
                     AS t(account, amount)
-                    ON CONFLICT (campaign_id, account)
+                    ON CONFLICT (chain_id, campaign_id, account)
                     DO UPDATE
                     SET amount = distributions.amount + EXCLUDED.amount",
-                    &[&updated_campaign.id, &params.accounts, &params.amounts],
+                    &[
+                        &updated_campaign.chain_id,
+                        &updated_campaign.id,
+                        &params.accounts,
+                        &params.amounts,
+                    ],
                 )
                 .await
                 .map_err(WriteDbError::Write)?;
@@ -475,13 +519,14 @@ impl Db {
 
             transaction
                 .execute(
-                    "INSERT INTO debt_positions(campaign_id, id, owner, debt)
-                    SELECT $1, id, owner, debt
-                    FROM UNNEST ($2::BYTEA[], $3::BYTEA[], $4::DOUBLE PRECISION[])
+                    "INSERT INTO debt_positions(chain_id, campaign_id, id, owner, debt)
+                    SELECT $1, $2, id, owner, debt
+                    FROM UNNEST ($3::BYTEA[], $4::BYTEA[], $5::DOUBLE PRECISION[])
                     AS t(id, owner, debt)
-                    ON CONFLICT (campaign_id, id)
+                    ON CONFLICT (chain_id, campaign_id, id)
                     DO UPDATE SET owner = EXCLUDED.owner, debt = EXCLUDED.debt",
                     &[
+                        &updated_campaign.chain_id,
                         &updated_campaign.id,
                         &params.debt.ids,
                         &params.debt.owners,
@@ -493,13 +538,14 @@ impl Db {
 
             transaction
                 .execute(
-                    "INSERT INTO amm_pool_positions(campaign_id, id, owner, lower_tick, upper_tick, liquidity)
-                    SELECT $1, id, owner, lower_tick, upper_tick, liquidity
-                    FROM UNNEST ($2::BYTEA[], $3::BYTEA[], $4::INTEGER[], $5::INTEGER[], $6::NUMERIC[])
+                    "INSERT INTO amm_pool_positions(chain_id, campaign_id, id, owner, lower_tick, upper_tick, liquidity)
+                    SELECT $1, $2, id, owner, lower_tick, upper_tick, liquidity
+                    FROM UNNEST ($3::BYTEA[], $4::BYTEA[], $5::INTEGER[], $6::INTEGER[], $7::NUMERIC[])
                     AS t(id, owner, lower_tick, upper_tick, liquidity)
-                    ON CONFLICT (campaign_id, id)
+                    ON CONFLICT (chain_id, campaign_id, id)
                     DO UPDATE SET owner = EXCLUDED.owner, liquidity = EXCLUDED.liquidity",
                     &[
+                        &updated_campaign.chain_id,
                         &updated_campaign.id,
                         &params.amm_pool.ids,
                         &params.amm_pool.owners,
@@ -515,10 +561,11 @@ impl Db {
         if let Some(amm_pool) = updated_amm_pool {
             transaction
                 .execute(
-                    "INSERT INTO amm_pools(campaign_id, token0_decimals, token1_decimals, tick)
-                    VALUES ($1, $2, $3, $4)
-                    ON CONFLICT (campaign_id) DO UPDATE SET tick = EXCLUDED.tick",
+                    "INSERT INTO amm_pools(chain_id, campaign_id, token0_decimals, token1_decimals, tick)
+                    VALUES ($1, $2, $3, $4, $5)
+                    ON CONFLICT (chain_id, campaign_id) DO UPDATE SET tick = EXCLUDED.tick",
                     &[
+                        &updated_campaign.chain_id,
                         &updated_campaign.id,
                         &amm_pool.token0_decimals,
                         &amm_pool.token1_decimals,
@@ -531,8 +578,12 @@ impl Db {
 
         transaction
             .execute(
-                "UPDATE campaigns SET updated_at = $1 WHERE id = $2",
-                &[&updated_campaign.updated_at, &updated_campaign.id],
+                "UPDATE campaigns SET updated_at = $1 WHERE chain_id = $2 AND id = $3",
+                &[
+                    &updated_campaign.updated_at,
+                    &updated_campaign.chain_id,
+                    &updated_campaign.id,
+                ],
             )
             .await
             .map_err(WriteDbError::Write)?;
