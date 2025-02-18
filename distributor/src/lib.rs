@@ -1,5 +1,6 @@
 mod constants;
 mod db;
+mod distributor;
 mod subgraphs;
 mod tasks;
 mod types;
@@ -12,7 +13,8 @@ use metrom_commons::cron_scheduler::CronScheduler;
 use subgraphs::{amm::AmmSubgraphClient, liquity_v2::LiquityV2SubgraphClient};
 
 use crate::{
-    db::Db, subgraphs::blocks::BlocksSubgraphClient, tasks::UpdateCampaignsParams, types::Config,
+    db::Db, subgraphs::blocks::BlocksSubgraphClient, tasks::UpdateCampaignsParams,
+    types::config::Config,
 };
 
 pub async fn start() {

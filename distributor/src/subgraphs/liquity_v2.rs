@@ -2,12 +2,14 @@ use alloy::{
     hex::ToHexExt,
     primitives::{Address, Bytes, U256},
 };
+use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
     clients::subgraph::{SubgraphClient, SubgraphClientError, SubgraphQueryError},
     subgraphs::{
         liquity_v2_subgraph_schema as schema, SerdeAddress, SerdeBytes, SerdeI256, SerdeU256,
     },
+    utils::{u256_to_naive_date_time, NaiveDateTimeFromU256Error},
 };
 use ruint::ToUintError;
 use thiserror::Error;
@@ -15,7 +17,10 @@ use thiserror::Error;
 use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
     subgraphs::SortableUpdate,
-    types::{DebtPosition, DebtUpdate, DebtUpdatePayload, StabilityPoolUpdate},
+    types::{
+        positions::DebtPosition,
+        updates::{DebtUpdate, DebtUpdatePayload, StabilityPoolUpdate},
+    },
     utils::{humanize_i256, humanize_u256, HumanizeAmountError},
 };
 
@@ -40,6 +45,7 @@ struct DebtChangeTrove {
 #[cynic(schema = "liquity-v2-subgraph", graphql_type = "MintedDebtChange")]
 struct DebtChange {
     id: SerdeBytes,
+    timestamp: SerdeU256,
     delta: SerdeI256,
     trove: DebtChangeTrove,
 }
@@ -54,6 +60,7 @@ struct WrappedTroveId {
 #[cynic(schema = "liquity-v2-subgraph", graphql_type = "TroveTransfer")]
 struct TroveTransfer {
     id: SerdeBytes,
+    timestamp: SerdeU256,
     trove: WrappedTroveId,
     to: SerdeAddress,
 }
@@ -80,6 +87,7 @@ struct StabilityPoolDebtChangePosition {
 )]
 struct StabilityPoolDebtChange {
     id: SerdeBytes,
+    timestamp: SerdeU256,
     position: StabilityPoolDebtChangePosition,
     delta: SerdeI256,
 }
@@ -215,6 +223,8 @@ pub enum LiquityV2SubgraphClientError {
     HumanizeAmount(#[source] HumanizeAmountError),
     #[error("An error occurred while converting an i64 to an U256")]
     ConvertI64ToU256(#[source] ToUintError<U256>),
+    #[error("An error occurred while converting an U256 to a NaiveDateTime")]
+    ConvertU256ToNaiveDateTime(#[source] NaiveDateTimeFromU256Error),
     #[error("Invalid time range given: {0} comes before or is the same as {1}")]
     InvalidRange(i64, i64),
 }
@@ -233,6 +243,7 @@ impl LiquityV2SubgraphClient {
     pub async fn fetch_debt_positions_at_block(
         &self,
         block_number: i64,
+        campaign_start_timestamp: NaiveDateTime,
         collateral: Address,
     ) -> Result<Vec<DebtPosition>, LiquityV2SubgraphClientError> {
         let mut last_id = Bytes::new();
@@ -261,11 +272,15 @@ impl LiquityV2SubgraphClient {
             };
 
             for trove in troves.into_iter() {
+                let debt = humanize_u256(trove.minted_debt.0, 18)
+                    .map_err(LiquityV2SubgraphClientError::HumanizeAmount)?;
+
                 positions.push(DebtPosition {
                     id: trove.id.0,
                     owner: trove.owner.0,
-                    debt: humanize_u256(trove.minted_debt.0, 18)
-                        .map_err(LiquityV2SubgraphClientError::HumanizeAmount)?,
+                    last_accrued_at: campaign_start_timestamp,
+                    debt,
+                    minimum_debt: debt,
                 });
             }
 
@@ -335,6 +350,8 @@ impl LiquityV2SubgraphClient {
                     update_id: minted_debt_change.id.0,
                     update: DebtUpdate {
                         position_id: minted_debt_change.trove.id.0,
+                        timestamp: u256_to_naive_date_time(minted_debt_change.timestamp.0)
+                            .map_err(LiquityV2SubgraphClientError::ConvertU256ToNaiveDateTime)?,
                         payload: DebtUpdatePayload::Change {
                             owner: minted_debt_change.trove.owner.0,
                             delta: humanize_i256(minted_debt_change.delta.0, 18)
@@ -348,6 +365,8 @@ impl LiquityV2SubgraphClient {
                 updates.push(SortableUpdate {
                     update_id: trove_transfer.id.0,
                     update: DebtUpdate {
+                        timestamp: u256_to_naive_date_time(trove_transfer.timestamp.0)
+                            .map_err(LiquityV2SubgraphClientError::ConvertU256ToNaiveDateTime)?,
                         position_id: trove_transfer.trove.id.0,
                         payload: DebtUpdatePayload::TroveTransfer {
                             to: trove_transfer.to.0,
@@ -369,6 +388,7 @@ impl LiquityV2SubgraphClient {
     pub async fn fetch_stability_pool_positions_at_block(
         &self,
         block_number: i64,
+        campaign_start_timestamp: NaiveDateTime,
         collateral: Address,
     ) -> Result<Vec<DebtPosition>, LiquityV2SubgraphClientError> {
         let mut last_id = Bytes::new();
@@ -397,11 +417,15 @@ impl LiquityV2SubgraphClient {
             };
 
             for subgraph_position in subgraph_positions.into_iter() {
+                let debt = humanize_u256(subgraph_position.tvl.0, 18)
+                    .map_err(LiquityV2SubgraphClientError::HumanizeAmount)?;
+
                 positions.push(DebtPosition {
                     id: subgraph_position.id.0,
                     owner: subgraph_position.owner.0,
-                    debt: humanize_u256(subgraph_position.tvl.0, 18)
-                        .map_err(LiquityV2SubgraphClientError::HumanizeAmount)?,
+                    last_accrued_at: campaign_start_timestamp,
+                    debt,
+                    minimum_debt: debt,
                 });
             }
 
@@ -462,6 +486,8 @@ impl LiquityV2SubgraphClient {
                     update_id: stability_pool_debt_change.id.0,
                     update: StabilityPoolUpdate {
                         position_id: stability_pool_debt_change.position.id.0,
+                        timestamp: u256_to_naive_date_time(stability_pool_debt_change.timestamp.0)
+                            .map_err(LiquityV2SubgraphClientError::ConvertU256ToNaiveDateTime)?,
                         owner: stability_pool_debt_change.position.owner.0,
                         delta: humanize_i256(stability_pool_debt_change.delta.0, 18)
                             .map_err(LiquityV2SubgraphClientError::HumanizeAmount)?,

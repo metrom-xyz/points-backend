@@ -2,6 +2,7 @@ use alloy::{
     hex::ToHexExt,
     primitives::{Address, BigIntConversionError, Bytes, I256, U256},
 };
+use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
     clients::subgraph::{SubgraphClient, SubgraphClientError, SubgraphQueryError},
@@ -9,13 +10,18 @@ use metrom_commons::{
         concentrated_liquidity_amm_subgraph_schema as schema, SerdeAddress, SerdeBytes, SerdeI256,
         SerdeU256,
     },
+    utils::{u256_to_naive_date_time, NaiveDateTimeFromU256Error},
 };
 use ruint::{FromUintError, ToUintError};
 use thiserror::Error;
 
 use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
-    types::{AmmPool, AmmPoolPosition, AmmPoolUpdate},
+    types::{
+        positions::{AmmPool, AmmPoolPosition},
+        updates::{AmmPoolUpdate, AmmPoolUpdatePayload},
+    },
+    utils::HumanizeAmountError,
 };
 
 use super::SortableUpdate;
@@ -112,6 +118,7 @@ struct LiquidityChangeEventPosition {
 #[cynic(schema = "amm-subgraph", graphql_type = "LiquidityChange")]
 struct LiquidityChange {
     id: SerdeBytes,
+    timestamp: SerdeU256,
     delta: SerdeI256,
     position: LiquidityChangeEventPosition,
 }
@@ -127,6 +134,7 @@ struct LiquidityTransferEventPosition {
 #[cynic(schema = "amm-subgraph", graphql_type = "LiquidityTransfer")]
 struct LiquidityTransfer {
     id: SerdeBytes,
+    timestamp: SerdeU256,
     position: LiquidityTransferEventPosition,
     to: SerdeAddress,
 }
@@ -135,6 +143,7 @@ struct LiquidityTransfer {
 #[cynic(schema = "amm-subgraph", graphql_type = "TickMovingSwap")]
 struct TickMovingSwap {
     id: SerdeBytes,
+    timestamp: SerdeU256,
     new_tick: SerdeI256,
 }
 
@@ -198,6 +207,8 @@ pub enum FetchAmmPoolPositionsAtBlockError {
     ConvertTick(I256, #[source] BigIntConversionError),
     #[error("Could not convert decimals {0} to i32")]
     ConvertDecimals(U256, #[source] FromUintError<i32>),
+    #[error("Could not instantiate position from subgraph data")]
+    Instantiate(#[source] HumanizeAmountError),
 }
 
 #[derive(Error, Debug)]
@@ -207,7 +218,9 @@ pub enum FetchAmmPoolUpdatesInRangeError {
     #[error("An error occurred when executing the subgraph query")]
     Query(#[source] SubgraphQueryError),
     #[error("Error while converting update timestamp to U256")]
-    ConvertTimestamp(#[source] ToUintError<U256>),
+    ConvertNaiveDateTime(#[source] ToUintError<U256>),
+    #[error("Error while converting U256 timestamp to NaiveDateTime")]
+    ConvertTimestamp(#[source] NaiveDateTimeFromU256Error),
     #[error("Could not convert tick {0} to i32")]
     ConvertTick(#[source] BigIntConversionError),
 }
@@ -226,6 +239,7 @@ impl AmmSubgraphClient {
     pub async fn fetch_amm_pool_and_positions_at_block(
         &self,
         block_number: i64,
+        campaign_start_timestamp: NaiveDateTime,
         pool_address: Address,
     ) -> Result<(AmmPool, Vec<AmmPoolPosition>), FetchAmmPoolPositionsAtBlockError> {
         let pool = pool_address.encode_hex_with_prefix();
@@ -284,17 +298,25 @@ impl AmmSubgraphClient {
             };
 
             for position in subgraph_positions.into_iter() {
-                positions.push(AmmPoolPosition {
-                    id: position.id.0,
-                    owner: position.owner.0,
-                    lower_tick: position.lower_tick.0.try_into().map_err(|err| {
-                        FetchAmmPoolPositionsAtBlockError::ConvertTick(position.lower_tick.0, err)
-                    })?,
-                    upper_tick: position.upper_tick.0.try_into().map_err(|err| {
-                        FetchAmmPoolPositionsAtBlockError::ConvertTick(position.upper_tick.0, err)
-                    })?,
-                    liquidity: position.liquidity.0,
-                });
+                let lower_tick = position.lower_tick.0.try_into().map_err(|err| {
+                    FetchAmmPoolPositionsAtBlockError::ConvertTick(position.lower_tick.0, err)
+                })?;
+                let upper_tick = position.upper_tick.0.try_into().map_err(|err| {
+                    FetchAmmPoolPositionsAtBlockError::ConvertTick(position.upper_tick.0, err)
+                })?;
+
+                positions.push(
+                    AmmPoolPosition::new_without_usd_value(
+                        &amm_pool,
+                        position.id.0,
+                        position.owner.0,
+                        campaign_start_timestamp,
+                        lower_tick,
+                        upper_tick,
+                        position.liquidity.0,
+                    )
+                    .map_err(FetchAmmPoolPositionsAtBlockError::Instantiate)?,
+                );
             }
 
             if last_id.is_empty() {
@@ -319,11 +341,11 @@ impl AmmSubgraphClient {
 
         let from = Some(SerdeU256(
             from.try_into()
-                .map_err(FetchAmmPoolUpdatesInRangeError::ConvertTimestamp)?,
+                .map_err(FetchAmmPoolUpdatesInRangeError::ConvertNaiveDateTime)?,
         ));
         let to = Some(SerdeU256(
             to.try_into()
-                .map_err(FetchAmmPoolUpdatesInRangeError::ConvertTimestamp)?,
+                .map_err(FetchAmmPoolUpdatesInRangeError::ConvertNaiveDateTime)?,
         ));
 
         let mut last_liquidity_transfer_id = Bytes::new();
@@ -364,22 +386,26 @@ impl AmmSubgraphClient {
                 if !liquidity_change.position.direct {
                     updates.push(SortableUpdate {
                         update_id: liquidity_change.id.0,
-                        update: AmmPoolUpdate::Liquidity {
-                            position_id: liquidity_change.position.id.0,
-                            owner: liquidity_change.position.owner.0,
-                            lower_tick: liquidity_change
-                                .position
-                                .lower_tick
-                                .0
-                                .try_into()
-                                .map_err(FetchAmmPoolUpdatesInRangeError::ConvertTick)?,
-                            upper_tick: liquidity_change
-                                .position
-                                .upper_tick
-                                .0
-                                .try_into()
-                                .map_err(FetchAmmPoolUpdatesInRangeError::ConvertTick)?,
-                            delta: liquidity_change.delta.0,
+                        update: AmmPoolUpdate {
+                            timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)
+                                .map_err(FetchAmmPoolUpdatesInRangeError::ConvertTimestamp)?,
+                            payload: AmmPoolUpdatePayload::Liquidity {
+                                position_id: liquidity_change.position.id.0,
+                                owner: liquidity_change.position.owner.0,
+                                lower_tick: liquidity_change
+                                    .position
+                                    .lower_tick
+                                    .0
+                                    .try_into()
+                                    .map_err(FetchAmmPoolUpdatesInRangeError::ConvertTick)?,
+                                upper_tick: liquidity_change
+                                    .position
+                                    .upper_tick
+                                    .0
+                                    .try_into()
+                                    .map_err(FetchAmmPoolUpdatesInRangeError::ConvertTick)?,
+                                delta: liquidity_change.delta.0,
+                            },
                         },
                     });
                 }
@@ -389,9 +415,13 @@ impl AmmSubgraphClient {
                 if !liquidity_transfer.position.direct {
                     updates.push(SortableUpdate {
                         update_id: liquidity_transfer.id.0,
-                        update: AmmPoolUpdate::Transfer {
-                            position_id: liquidity_transfer.position.id.0,
-                            to: liquidity_transfer.to.0,
+                        update: AmmPoolUpdate {
+                            timestamp: u256_to_naive_date_time(liquidity_transfer.timestamp.0)
+                                .map_err(FetchAmmPoolUpdatesInRangeError::ConvertTimestamp)?,
+                            payload: AmmPoolUpdatePayload::Transfer {
+                                position_id: liquidity_transfer.position.id.0,
+                                to: liquidity_transfer.to.0,
+                            },
                         },
                     });
                 }
@@ -400,13 +430,17 @@ impl AmmSubgraphClient {
             for tick_moving_swap in response.tick_moving_swaps.into_iter() {
                 updates.push(SortableUpdate {
                     update_id: tick_moving_swap.id.0,
-                    update: AmmPoolUpdate::Tick(
-                        tick_moving_swap
-                            .new_tick
-                            .0
-                            .try_into()
-                            .map_err(FetchAmmPoolUpdatesInRangeError::ConvertTick)?,
-                    ),
+                    update: AmmPoolUpdate {
+                        timestamp: u256_to_naive_date_time(tick_moving_swap.timestamp.0)
+                            .map_err(FetchAmmPoolUpdatesInRangeError::ConvertTimestamp)?,
+                        payload: AmmPoolUpdatePayload::Tick(
+                            tick_moving_swap
+                                .new_tick
+                                .0
+                                .try_into()
+                                .map_err(FetchAmmPoolUpdatesInRangeError::ConvertTick)?,
+                        ),
+                    },
                 });
             }
 

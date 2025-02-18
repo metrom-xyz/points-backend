@@ -9,8 +9,8 @@ use tokio_postgres::types::Type;
 use crate::{
     constants::DB_MAX_RECORDS_CHUNK_SIZE,
     types::{
-        AmmPool, AmmPoolPosition, AmmPoolTarget, Campaign, CampaignTarget, DebtPosition,
-        DebtTarget, Position, StabilityPoolTarget,
+        campaign::{AmmPoolTarget, Campaign, CampaignTarget, DebtTarget, StabilityPoolTarget},
+        positions::{AmmPool, AmmPoolPosition, DebtPosition},
     },
 };
 
@@ -329,7 +329,15 @@ impl Db {
             .await
             .map_err(ReadDbError::Connect)?
             .query_typed(
-                "SELECT id, owner, debt FROM debt_positions WHERE chain_id = $1 AND campaign_id = $2",
+                "SELECT
+                    id,
+                    owner,
+                    last_accrued_at,
+                    debt,
+                    minimum_debt
+                FROM debt_positions
+                WHERE chain_id = $1
+                    AND campaign_id = $2",
                 &[(&chain_id, Type::INT4), (&campaign_id, Type::INT4)],
             )
             .await
@@ -341,7 +349,11 @@ impl Db {
             positions.push(DebtPosition {
                 id: id.into(),
                 owner: Address(row.try_get("owner").map_err(ReadDbError::Extract)?),
+                last_accrued_at: row
+                    .try_get("last_accrued_at")
+                    .map_err(ReadDbError::Extract)?,
                 debt: row.try_get("debt").map_err(ReadDbError::Extract)?,
+                minimum_debt: row.try_get("minimum_debt").map_err(ReadDbError::Extract)?,
             })
         }
 
@@ -384,6 +396,9 @@ impl Db {
                 "SELECT 
                         id,
                         owner,
+                        last_accrued_at,
+                        usd_value,
+                        minimum_usd_value,
                         lower_tick,
                         upper_tick,
                         liquidity
@@ -401,6 +416,13 @@ impl Db {
             positions.push(AmmPoolPosition {
                 id: id.into(),
                 owner: Address(row.try_get("owner").map_err(ReadDbError::Extract)?),
+                last_accrued_at: row
+                    .try_get("last_accrued_at")
+                    .map_err(ReadDbError::Extract)?,
+                usd_value: row.try_get("usd_value").map_err(ReadDbError::Extract)?,
+                minimum_usd_value: row
+                    .try_get("minimum_usd_value")
+                    .map_err(ReadDbError::Extract)?,
                 lower_tick: row.try_get("lower_tick").map_err(ReadDbError::Extract)?,
                 upper_tick: row.try_get("upper_tick").map_err(ReadDbError::Extract)?,
                 liquidity: row.try_get("liquidity").map_err(ReadDbError::Extract)?,
@@ -413,7 +435,8 @@ impl Db {
     pub async fn save_processed_campaign(
         &self,
         updated_campaign: Campaign,
-        updated_positions: Vec<Position>,
+        updated_debt_positions: Vec<DebtPosition>,
+        updated_amm_pool_positions: Vec<AmmPoolPosition>,
         updated_amm_pool: Option<AmmPool>,
         distributions: HashMap<Address, f64>,
     ) -> Result<(), WriteDbError> {
@@ -465,53 +488,26 @@ impl Db {
         struct UpdateDebtPositionsParams<'a> {
             ids: Vec<&'a [u8]>,
             owners: Vec<FixedBytes<20>>,
+            last_accrued_ats: Vec<NaiveDateTime>,
             debts: Vec<f64>,
+            minimum_debts: Vec<f64>,
         }
 
-        struct UpdateAmmPoolPositionsParams<'a> {
-            ids: Vec<&'a [u8]>,
-            owners: Vec<FixedBytes<20>>,
-            lower_ticks: Vec<i32>,
-            upper_ticks: Vec<i32>,
-            liquidities: Vec<U256>,
-        }
-
-        struct UpdatePositionsParams<'a> {
-            debt: UpdateDebtPositionsParams<'a>,
-            amm_pool: UpdateAmmPoolPositionsParams<'a>,
-        }
-
-        for chunk in updated_positions.chunks(DB_MAX_RECORDS_CHUNK_SIZE) {
+        for chunk in updated_debt_positions.chunks(DB_MAX_RECORDS_CHUNK_SIZE) {
             let params = chunk.iter().fold(
-                UpdatePositionsParams {
-                    debt: UpdateDebtPositionsParams {
-                        ids: vec![],
-                        owners: vec![],
-                        debts: vec![],
-                    },
-                    amm_pool: UpdateAmmPoolPositionsParams {
-                        ids: vec![],
-                        owners: vec![],
-                        lower_ticks: vec![],
-                        upper_ticks: vec![],
-                        liquidities: vec![],
-                    },
+                UpdateDebtPositionsParams {
+                    ids: vec![],
+                    owners: vec![],
+                    last_accrued_ats: vec![],
+                    debts: vec![],
+                    minimum_debts: vec![],
                 },
-                |mut acc, update| {
-                    match update {
-                        Position::Debt(position) => {
-                            acc.debt.ids.push(&position.id);
-                            acc.debt.owners.push(position.owner.0);
-                            acc.debt.debts.push(position.debt);
-                        }
-                        Position::AmmPool(position) => {
-                            acc.amm_pool.ids.push(&position.id);
-                            acc.amm_pool.owners.push(position.owner.0);
-                            acc.amm_pool.lower_ticks.push(position.lower_tick);
-                            acc.amm_pool.upper_ticks.push(position.upper_tick);
-                            acc.amm_pool.liquidities.push(position.liquidity);
-                        }
-                    };
+                |mut acc, position| {
+                    acc.ids.push(&position.id);
+                    acc.owners.push(position.owner.0);
+                    acc.last_accrued_ats.push(position.last_accrued_at);
+                    acc.debts.push(position.debt);
+                    acc.minimum_debts.push(position.minimum_debt);
 
                     acc
                 },
@@ -519,39 +515,157 @@ impl Db {
 
             transaction
                 .execute(
-                    "INSERT INTO debt_positions(chain_id, campaign_id, id, owner, debt)
-                    SELECT $1, $2, id, owner, debt
-                    FROM UNNEST ($3::BYTEA[], $4::BYTEA[], $5::DOUBLE PRECISION[])
-                    AS t(id, owner, debt)
+                    "INSERT INTO debt_positions(
+                        chain_id,
+                        campaign_id,
+                        id,
+                        owner,
+                        last_accrued_at,
+                        debt,
+                        minimum_debt
+                    )
+                    SELECT
+                        $1,
+                        $2,
+                        id,
+                        owner,
+                        last_accrued_at,
+                        debt,
+                        minimum_debt
+                    FROM UNNEST (
+                        $3::BYTEA[],
+                        $4::BYTEA[],
+                        $5::TIMESTAMP[],
+                        $6::DOUBLE PRECISION[],
+                        $7::DOUBLE PRECISION[]
+                    )
+                    AS t(
+                        id,
+                        owner,
+                        last_accrued_at,
+                        debt,
+                        minimum_debt
+                    )
                     ON CONFLICT (chain_id, campaign_id, id)
-                    DO UPDATE SET owner = EXCLUDED.owner, debt = EXCLUDED.debt",
+                    DO UPDATE SET
+                        owner = EXCLUDED.owner,
+                        last_accrued_at = EXCLUDED.last_accrued_at,
+                        debt = EXCLUDED.debt,
+                        minimum_debt = EXCLUDED.minimum_debt",
                     &[
                         &updated_campaign.chain_id,
                         &updated_campaign.id,
-                        &params.debt.ids,
-                        &params.debt.owners,
-                        &params.debt.debts,
+                        &params.ids,
+                        &params.owners,
+                        &params.last_accrued_ats,
+                        &params.debts,
+                        &params.minimum_debts,
                     ],
                 )
                 .await
                 .map_err(WriteDbError::Write)?;
+        }
+
+        struct UpdateAmmPoolPositionsParams<'a> {
+            ids: Vec<&'a [u8]>,
+            owners: Vec<FixedBytes<20>>,
+            last_accrued_ats: Vec<NaiveDateTime>,
+            usd_values: Vec<f64>,
+            minimum_usd_values: Vec<f64>,
+            lower_ticks: Vec<i32>,
+            upper_ticks: Vec<i32>,
+            liquidities: Vec<U256>,
+        }
+
+        for chunk in updated_amm_pool_positions.chunks(DB_MAX_RECORDS_CHUNK_SIZE) {
+            let params = chunk.iter().fold(
+                UpdateAmmPoolPositionsParams {
+                    ids: vec![],
+                    owners: vec![],
+                    last_accrued_ats: vec![],
+                    usd_values: vec![],
+                    minimum_usd_values: vec![],
+                    lower_ticks: vec![],
+                    upper_ticks: vec![],
+                    liquidities: vec![],
+                },
+                |mut acc, position| {
+                    acc.ids.push(&position.id);
+                    acc.owners.push(position.owner.0);
+                    acc.last_accrued_ats.push(position.last_accrued_at);
+                    acc.usd_values.push(position.usd_value);
+                    acc.minimum_usd_values.push(position.minimum_usd_value);
+                    acc.lower_ticks.push(position.lower_tick);
+                    acc.upper_ticks.push(position.upper_tick);
+                    acc.liquidities.push(position.liquidity);
+
+                    acc
+                },
+            );
 
             transaction
                 .execute(
-                    "INSERT INTO amm_pool_positions(chain_id, campaign_id, id, owner, lower_tick, upper_tick, liquidity)
-                    SELECT $1, $2, id, owner, lower_tick, upper_tick, liquidity
-                    FROM UNNEST ($3::BYTEA[], $4::BYTEA[], $5::INTEGER[], $6::INTEGER[], $7::NUMERIC[])
-                    AS t(id, owner, lower_tick, upper_tick, liquidity)
+                    "INSERT INTO amm_pool_positions(
+                        chain_id,
+                        campaign_id,
+                        id,
+                        owner,
+                        last_accrued_at,
+                        usd_value,
+                        minimum_usd_value,
+                        lower_tick,
+                        upper_tick,
+                        liquidity,
+                    )
+                    SELECT
+                        $1,
+                        $2,
+                        id,
+                        owner,
+                        last_accrued_at,
+                        usd_value,
+                        minimum_usd_value,
+                        lower_tick,
+                        upper_tick,
+                        liquidity
+                    FROM UNNEST (
+                        $3::BYTEA[],
+                        $4::BYTEA[],
+                        $5::TIMESTAMP[],
+                        $6::DOUBLE PRECISION[],
+                        $7::DOUBLE PRECISION[],
+                        $8::INTEGER[],
+                        $9::INTEGER[],
+                        $10::NUMERIC[]
+                    )
+                    AS t(
+                        id,
+                        owner,
+                        last_accrued_at,
+                        usd_value,
+                        minimum_usd_value,
+                        lower_tick,
+                        upper_tick,
+                        liquidity
+                    )
                     ON CONFLICT (chain_id, campaign_id, id)
-                    DO UPDATE SET owner = EXCLUDED.owner, liquidity = EXCLUDED.liquidity",
+                    DO UPDATE SET
+                        owner = EXCLUDED.owner,
+                        liquidity = EXCLUDED.liquidity,
+                        last_accrued_at = EXCLUDED.last_accrued_at,
+                        usd_value = EXCLUDED.usd_value,
+                        minimum_usd_value = EXCLUDED.minimum_usd_value",
                     &[
                         &updated_campaign.chain_id,
                         &updated_campaign.id,
-                        &params.amm_pool.ids,
-                        &params.amm_pool.owners,
-                        &params.amm_pool.lower_ticks,
-                        &params.amm_pool.upper_ticks,
-                        &params.amm_pool.liquidities,
+                        &params.ids,
+                        &params.owners,
+                        &params.last_accrued_ats,
+                        &params.usd_values,
+                        &params.minimum_usd_values,
+                        &params.lower_ticks,
+                        &params.upper_ticks,
+                        &params.liquidities,
                     ],
                 )
                 .await
