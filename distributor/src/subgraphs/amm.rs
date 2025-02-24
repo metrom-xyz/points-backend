@@ -1,7 +1,4 @@
-use alloy::{
-    hex::ToHexExt,
-    primitives::{Address, BigIntConversionError, Bytes, I256, U256},
-};
+use alloy::primitives::{BigIntConversionError, Bytes, I256, U256};
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
@@ -18,6 +15,7 @@ use thiserror::Error;
 use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
     types::{
+        campaign::PoolId,
         positions::{AmmPool, AmmPoolPosition},
         updates::{AmmPoolUpdate, AmmPoolUpdatePayload},
     },
@@ -201,8 +199,8 @@ struct PoolEventsInRangeQuery {
 pub enum FetchAmmPoolPositionsAtBlockError {
     #[error("An error occurred when executing the subgraph query")]
     Query(#[source] SubgraphQueryError),
-    #[error("No pool with address {0}")]
-    NoPool(Address),
+    #[error("No pool with id {0}")]
+    NoPool(PoolId),
     #[error("Could not convert tick {0} to i32")]
     ConvertTick(I256, #[source] BigIntConversionError),
     #[error("Could not convert decimals {0} to i32")]
@@ -240,9 +238,9 @@ impl AmmSubgraphClient {
         &self,
         block_number: i64,
         campaign_start_timestamp: NaiveDateTime,
-        pool_address: Address,
+        pool_id: PoolId,
     ) -> Result<(AmmPool, Vec<AmmPoolPosition>), FetchAmmPoolPositionsAtBlockError> {
-        let pool = pool_address.encode_hex_with_prefix();
+        let pool = pool_id.encode_hex_with_prefix();
 
         let PoolInformation {
             tick,
@@ -252,14 +250,14 @@ impl AmmSubgraphClient {
             .0
             .query(PoolInformationAtBlockQuerry::build(
                 PoolInformationAtBlockVariables {
-                    pool: pool.clone().into(),
+                    pool: pool.into(),
                     block: block_number as i32,
                 },
             ))
             .await
             .map_err(FetchAmmPoolPositionsAtBlockError::Query)?
             .pool
-            .ok_or(FetchAmmPoolPositionsAtBlockError::NoPool(pool_address))?;
+            .ok_or(FetchAmmPoolPositionsAtBlockError::NoPool(pool_id))?;
 
         let amm_pool = AmmPool {
             token0_decimals: token0.decimals.0.try_into().map_err(|err| {
@@ -283,7 +281,7 @@ impl AmmSubgraphClient {
                 .query(PositionsAtBlockQuery::build(PositionsAtBlockVariables {
                     block: block_number as i32,
                     page_size: SUBGRAPH_PAGE_SIZE,
-                    pool: pool_address.encode_hex_with_prefix(),
+                    pool: pool_id.encode_hex_with_prefix(),
                     last_id: Some(last_id.into()),
                     liquidity_gt: Some(U256::ZERO.into()),
                 }))
@@ -331,7 +329,7 @@ impl AmmSubgraphClient {
         &self,
         from: NaiveDateTime,
         to: NaiveDateTime,
-        pool_address: Address,
+        pool_id: PoolId,
     ) -> Result<Vec<AmmPoolUpdate>, FetchAmmPoolUpdatesInRangeError> {
         if to <= from {
             return Err(FetchAmmPoolUpdatesInRangeError::InvalidRange(to, from));
@@ -363,7 +361,7 @@ impl AmmSubgraphClient {
                     from,
                     to,
                     page_size,
-                    pool: pool_address.encode_hex_with_prefix(),
+                    pool: pool_id.encode_hex_with_prefix(),
                     last_liquidity_change_id: Some(last_liquidity_change_id.clone().into()),
                     last_liquidity_transfer_id: Some(last_liquidity_transfer_id.clone().into()),
                     last_tick_update_id: Some(last_tick_update_id.clone().into()),

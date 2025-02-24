@@ -12,7 +12,9 @@ use tokio_postgres::types::Type;
 use crate::{
     constants::DB_MAX_RECORDS_CHUNK_SIZE,
     types::{
-        campaign::{AmmPoolTarget, Campaign, CampaignTarget, DebtTarget, StabilityPoolTarget},
+        campaign::{
+            AmmPoolTarget, Campaign, CampaignTarget, DebtTarget, PoolId, StabilityPoolTarget,
+        },
         config::CampaignConfig,
         positions::{AmmPool, AmmPoolPosition, BasePosition},
     },
@@ -74,10 +76,16 @@ impl Db {
             tos: Vec<NaiveDateTime>,
         }
 
-        struct StoreTargetsParams {
+        struct StoreBaseTargetsParams {
             chain_ids: Vec<i32>,
             campaign_ids: Vec<i32>,
             addresses: Vec<FixedBytes<20>>,
+        }
+
+        struct StoreAmmPoolTargetsParams {
+            chain_ids: Vec<i32>,
+            campaign_ids: Vec<i32>,
+            pool_ids: Vec<PoolId>,
         }
 
         struct StoreMultipliersParams {
@@ -89,9 +97,9 @@ impl Db {
 
         struct StoreParams {
             campaigns: StoreCampaignsParams,
-            debt_targets: StoreTargetsParams,
-            stability_pool_targets: StoreTargetsParams,
-            amm_pool_targets: StoreTargetsParams,
+            debt_targets: StoreBaseTargetsParams,
+            stability_pool_targets: StoreBaseTargetsParams,
+            amm_pool_targets: StoreAmmPoolTargetsParams,
             multipliers: StoreMultipliersParams,
         }
 
@@ -103,20 +111,20 @@ impl Db {
                 froms: vec![],
                 tos: vec![],
             },
-            debt_targets: StoreTargetsParams {
+            debt_targets: StoreBaseTargetsParams {
                 chain_ids: vec![],
                 campaign_ids: vec![],
                 addresses: vec![],
             },
-            stability_pool_targets: StoreTargetsParams {
+            stability_pool_targets: StoreBaseTargetsParams {
                 chain_ids: vec![],
                 campaign_ids: vec![],
                 addresses: vec![],
             },
-            amm_pool_targets: StoreTargetsParams {
+            amm_pool_targets: StoreAmmPoolTargetsParams {
                 chain_ids: vec![],
                 campaign_ids: vec![],
-                addresses: vec![],
+                pool_ids: vec![],
             },
             multipliers: StoreMultipliersParams {
                 chain_ids: vec![],
@@ -158,7 +166,7 @@ impl Db {
                 CampaignTarget::AmmPoolLiquidity(target) => {
                     params.amm_pool_targets.chain_ids.push(chain_id);
                     params.amm_pool_targets.campaign_ids.push(campaign.id);
-                    params.amm_pool_targets.addresses.push(target.pool.0);
+                    params.amm_pool_targets.pool_ids.push(target.pool_id);
                 }
             }
 
@@ -234,15 +242,15 @@ impl Db {
             .await
             .map_err(WriteDbError::Connect)?
             .execute(
-                "INSERT INTO amm_pool_targets(chain_id, campaign_id, pool_address)
-                SELECT chain_id, id, pool_address
+                "INSERT INTO amm_pool_targets(chain_id, campaign_id, pool_id)
+                SELECT chain_id, id, pool_id
                 FROM UNNEST($1::INTEGER[], $2::INTEGER[], $3::BYTEA[])
-                AS t(chain_id, id, pool_address)
+                AS t(chain_id, id, pool_id)
                 ON CONFLICT (chain_id, campaign_id) DO NOTHING",
                 &[
                     &params.amm_pool_targets.chain_ids,
                     &params.amm_pool_targets.campaign_ids,
-                    &params.amm_pool_targets.addresses,
+                    &params.amm_pool_targets.pool_ids,
                 ],
             )
             .await
@@ -291,7 +299,7 @@ impl Db {
                     c.updated_at,
                     dt.collateral_address AS debt_collateral_address,
                     st.collateral_address AS stability_pool_collateral_address,
-                    at.pool_address AS amm_pool_address,
+                    at.pool_id AS amm_pool_id,
                     at.brand AS amm_brand,
                     m.interval_seconds as multiplier_interval_seconds,
                     m.factor as multiplier_factor
@@ -346,13 +354,13 @@ impl Db {
                         CampaignTarget::StabilityPool(StabilityPoolTarget {
                             collateral: Address(address),
                         })
-                    } else if let Some(address) = row
-                        .try_get::<_, Option<FixedBytes<20>>>("amm_pool_address")
+                    } else if let Some(pool_id) = row
+                        .try_get::<_, Option<PoolId>>("amm_pool_id")
                         .map_err(ReadDbError::Extract)?
                     {
                         CampaignTarget::AmmPoolLiquidity(AmmPoolTarget {
                             brand: row.try_get("amm_brand").map_err(ReadDbError::Extract)?,
-                            pool: Address(address),
+                            pool_id,
                         })
                     } else {
                         return Err(GetProcessableCampaignError::NoTarget(id));

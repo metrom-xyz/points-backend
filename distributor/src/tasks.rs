@@ -19,7 +19,7 @@ use crate::{
         liquity_v2::{LiquityV2SubgraphClient, LiquityV2SubgraphClientError},
     },
     types::{
-        campaign::{Campaign, CampaignTarget},
+        campaign::{Campaign, CampaignTarget, PoolId},
         positions::{AmmPool, AmmPoolPosition, BasePosition},
         updates::{AmmPoolUpdatePayload, DebtUpdatePayload},
     },
@@ -168,7 +168,7 @@ async fn update_campaign(
                 from,
                 to,
                 &target.brand,
-                target.pool,
+                target.pool_id,
             )
             .await
             .map_err(UpdateCampaignError::ProcessAmmPoolLiquidityCampaign)?,
@@ -443,7 +443,7 @@ async fn process_amm_pool_liquidity_campaign(
     from: NaiveDateTime,
     to: NaiveDateTime,
     brand: &String,
-    pool_address: Address,
+    pool_id: PoolId,
 ) -> Result<
     (
         Option<AmmPool>,
@@ -459,11 +459,7 @@ async fn process_amm_pool_liquidity_campaign(
 
     let (amm_pool, positions) = if let Some(activation_block) = activation_block {
         amm_subgraph_client
-            .fetch_amm_pool_and_positions_at_block(
-                activation_block.number,
-                campaign.from,
-                pool_address,
-            )
+            .fetch_amm_pool_and_positions_at_block(activation_block.number, campaign.from, pool_id)
             .await
             .map_err(ProcessAmmPoolLiquidityCampaignError::FetchInitialPoolAndPositions)?
     } else {
@@ -476,7 +472,7 @@ async fn process_amm_pool_liquidity_campaign(
         AmmPoolPositionsDistributor::from_amm_pool_positions(campaign, amm_pool, positions);
 
     let updates = amm_subgraph_client
-        .fetch_amm_pool_updates_in_range(from, to, pool_address)
+        .fetch_amm_pool_updates_in_range(from, to, pool_id)
         .await
         .map_err(ProcessAmmPoolLiquidityCampaignError::FetchUpdatesInRange)?;
 
