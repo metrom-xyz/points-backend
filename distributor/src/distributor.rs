@@ -18,7 +18,7 @@ pub struct Distributor<'a, E, P: BasePositionExt<E>> {
     pub extra_data: E,
 }
 
-impl<'a, E, P: BasePositionExt<E>> Distributor<'a, E, P> {
+impl<E, P: BasePositionExt<E>> Distributor<'_, E, P> {
     pub fn distribute_points(&mut self, time: NaiveDateTime) {
         let time = time.and_utc().timestamp();
 

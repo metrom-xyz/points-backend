@@ -286,12 +286,12 @@ pub enum FetchAndProcessDebtUpdates {
     NegativeBasePosition,
 }
 
-async fn fetch_and_process_debt_updates<'a>(
+async fn fetch_and_process_debt_updates(
     liquity_v2_subgraph_client: Arc<LiquityV2SubgraphClient>,
     from: NaiveDateTime,
     to: NaiveDateTime,
     collateral: Address,
-    distributor: &mut BasePositionsDistributor<'a>,
+    distributor: &mut BasePositionsDistributor<'_>,
 ) -> Result<(), FetchAndProcessDebtUpdates> {
     let updates = liquity_v2_subgraph_client
         .fetch_debt_updates_in_range(from, to, collateral)
@@ -361,12 +361,12 @@ pub enum FetchAndProcessStabilityPoolUpdates {
     NegativeStabilityPoolPosition,
 }
 
-async fn fetch_and_process_stability_pool_updates<'a>(
+async fn fetch_and_process_stability_pool_updates(
     liquity_v2_subgraph_client: Arc<LiquityV2SubgraphClient>,
     from: NaiveDateTime,
     to: NaiveDateTime,
     collateral: Address,
-    distributor: &mut BasePositionsDistributor<'a>,
+    distributor: &mut BasePositionsDistributor<'_>,
 ) -> Result<(), FetchAndProcessStabilityPoolUpdates> {
     let updates = liquity_v2_subgraph_client
         .fetch_stability_pool_updates_in_range(from, to, collateral)
@@ -435,6 +435,7 @@ pub enum ProcessAmmPoolLiquidityCampaignError {
     RemoveMoreThanAllowed,
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn process_amm_pool_liquidity_campaign(
     db: Arc<Db>,
     amms_registry: Arc<AmmsRegistry>,
@@ -519,7 +520,7 @@ async fn process_amm_pool_liquidity_campaign(
                             position.base.accrued_for_seconds = 0;
                             position.base.last_accrued_at = Utc::now().naive_utc();
                         } else if position.base.weight < position.base.minimum_weight {
-                            position.base.weight = position.base.weight;
+                            position.base.minimum_weight = position.base.weight;
                         }
                     }
                     Entry::Vacant(entry) => {
