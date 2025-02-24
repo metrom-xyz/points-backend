@@ -12,39 +12,11 @@ chains:
           liquity_v2: https://api.studio.thegraph.com/query/68570/metrom-liquity-sepolia/version/latest
           amm: https://api.studio.thegraph.com/query/68570/metrom-ambient-sepolia/version/latest
         campaigns:
-          - id: 1
-            type: debt
             from: 1738540800
             to: 1738627200
-            collateral: "0x2442ca14d1217b4dd503e47dfdf79b774b56ea89"
-            multiplier: 1
-            interval_seconds: 300 # 5 minutes
-          - id: 2
-            type: stability-pool
-            from: 1738540800
-            to: 1738627200
-            collateral: "0x2442ca14d1217b4dd503e47dfdf79b774b56ea89"
-            multiplier: 2
-            interval_seconds: 300 # 5 minutes
-  534352:
-    blocks_subgraph_url: https://api.studio.thegraph.com/query/68570/metrom-scroll-blocks/version/latest
-    brands:
-      quill:
-        subgraphs:
-          liquity_v2: https://api.studio.thegraph.com/query/68570/metrom-quill-scroll/version/latest
-          amm: https://api.studio.thegraph.com/query/68570/metrom-ambient-scroll/version/latest
-        campaigns:
-          - id: 3
-            type: debt
-            from: 1738540800
-            to: 1738627200
-            collateral: "0x5300000000000000000000000000000000000004" # WETH
-            multiplier: 1
-            interval_seconds: 300 # 5 minutes
-          - id: 4
-            type: stability-pool
-            from: 1738540800
-            to: 1738627200
-            collateral: "0x5300000000000000000000000000000000000004"
-            multiplier: 2
-            interval_seconds: 300 # 5 minutes
+            target:
+              type: stability-pool
+              collateral: "0x2442ca14d1217b4dd503e47dfdf79b774b56ea89"
+            multipliers:
+              300: 1
+              500: 2

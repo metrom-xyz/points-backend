@@ -1,3 +1,4 @@
+mod amms_registry;
 mod constants;
 mod db;
 mod distributor;
@@ -8,9 +9,10 @@ mod utils;
 
 use std::{process, sync::Arc};
 
+use amms_registry::AmmsRegistry;
 use futures::{stream::FuturesUnordered, FutureExt, StreamExt};
 use metrom_commons::cron_scheduler::CronScheduler;
-use subgraphs::{amm::AmmSubgraphClient, liquity_v2::LiquityV2SubgraphClient};
+use subgraphs::liquity_v2::LiquityV2SubgraphClient;
 
 use crate::{
     db::Db, subgraphs::blocks::BlocksSubgraphClient, tasks::UpdateCampaignsParams,
@@ -32,26 +34,22 @@ pub async fn start() {
             .map(Arc::new)
             .expect("Could not build blocks subgraph client");
 
+        let mut amms_registry = AmmsRegistry::default();
+        for (brand, url) in chain_config.dex_subgraph_urls.into_iter() {
+            amms_registry
+                .add(brand, url)
+                .expect("Could not build AMM subgraph client");
+        }
+        let amms_registry = Arc::new(amms_registry);
+
         for (brand, brand_config) in chain_config.brands {
             let liquity_v2_subgraph_client =
                 LiquityV2SubgraphClient::new(brand_config.subgraphs.liquity_v2)
                     .map(Arc::new)
                     .expect("Could not build Liquity v2 subgraph client");
 
-            let amm_subgraph_client = AmmSubgraphClient::new(brand_config.subgraphs.amm)
-                .map(Arc::new)
-                .expect("Could not build AMM subgraph client");
-
-            let mut storable_campaigns = vec![];
-            for campaign in brand_config.campaigns {
-                storable_campaigns.push(
-                    (chain_id, brand.clone(), campaign)
-                        .try_into()
-                        .expect("Could not convert config campaign to storable campaign"),
-                )
-            }
             let stored = db
-                .store_campaigns(storable_campaigns)
+                .store_campaigns(chain_id, brand.clone(), brand_config.campaigns)
                 .await
                 .expect("Could not store campaigns to the database");
             tracing::info!("Stored {stored} new campaigns for chain {chain_id} and brand {brand}");
@@ -66,7 +64,7 @@ pub async fn start() {
                         brand,
                         blocks_subgraph_client: blocks_subgraph_client.clone(),
                         liquity_v2_subgraph_client,
-                        amm_subgraph_client
+                        amms_registry: amms_registry.clone()
                     },
                     |_, params| {
                         async move {

@@ -18,7 +18,7 @@ use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
     subgraphs::SortableUpdate,
     types::{
-        positions::DebtPosition,
+        positions::BasePosition,
         updates::{DebtUpdate, DebtUpdatePayload, StabilityPoolUpdate},
     },
     utils::{humanize_i256, humanize_u256, HumanizeAmountError},
@@ -226,7 +226,7 @@ pub enum LiquityV2SubgraphClientError {
     #[error("An error occurred while converting an U256 to a NaiveDateTime")]
     ConvertU256ToNaiveDateTime(#[source] NaiveDateTimeFromU256Error),
     #[error("Invalid time range given: {0} comes before or is the same as {1}")]
-    InvalidRange(i64, i64),
+    InvalidRange(NaiveDateTime, NaiveDateTime),
 }
 
 pub struct LiquityV2SubgraphClient(SubgraphClient);
@@ -245,7 +245,7 @@ impl LiquityV2SubgraphClient {
         block_number: i64,
         campaign_start_timestamp: NaiveDateTime,
         collateral: Address,
-    ) -> Result<Vec<DebtPosition>, LiquityV2SubgraphClientError> {
+    ) -> Result<Vec<BasePosition>, LiquityV2SubgraphClientError> {
         let mut last_id = Bytes::new();
 
         let mut positions = vec![];
@@ -272,15 +272,16 @@ impl LiquityV2SubgraphClient {
             };
 
             for trove in troves.into_iter() {
-                let debt = humanize_u256(trove.minted_debt.0, 18)
+                let weight = humanize_u256(trove.minted_debt.0, 18)
                     .map_err(LiquityV2SubgraphClientError::HumanizeAmount)?;
 
-                positions.push(DebtPosition {
+                positions.push(BasePosition {
                     id: trove.id.0,
                     owner: trove.owner.0,
+                    accrued_for_seconds: 0,
                     last_accrued_at: campaign_start_timestamp,
-                    debt,
-                    minimum_debt: debt,
+                    weight,
+                    minimum_weight: weight,
                 });
             }
 
@@ -294,22 +295,26 @@ impl LiquityV2SubgraphClient {
 
     pub async fn fetch_debt_updates_in_range(
         &self,
-        from: i64,
-        to: i64,
+        from: NaiveDateTime,
+        to: NaiveDateTime,
         collateral: Address,
     ) -> Result<Vec<DebtUpdate>, LiquityV2SubgraphClientError> {
         if to <= from {
             return Err(LiquityV2SubgraphClientError::InvalidRange(to, from));
         }
 
+        let from = from.and_utc().timestamp();
         let from = Some(SerdeU256(
             from.try_into()
                 .map_err(LiquityV2SubgraphClientError::ConvertI64ToU256)?,
         ));
+
+        let to = to.and_utc().timestamp();
         let to = Some(SerdeU256(
             to.try_into()
                 .map_err(LiquityV2SubgraphClientError::ConvertI64ToU256)?,
         ));
+
         const PAGE_SIZE: i32 = SUBGRAPH_PAGE_SIZE / 2;
 
         let mut last_minted_debt_change_id = Bytes::new();
@@ -390,7 +395,7 @@ impl LiquityV2SubgraphClient {
         block_number: i64,
         campaign_start_timestamp: NaiveDateTime,
         collateral: Address,
-    ) -> Result<Vec<DebtPosition>, LiquityV2SubgraphClientError> {
+    ) -> Result<Vec<BasePosition>, LiquityV2SubgraphClientError> {
         let mut last_id = Bytes::new();
 
         let mut positions = vec![];
@@ -417,15 +422,16 @@ impl LiquityV2SubgraphClient {
             };
 
             for subgraph_position in subgraph_positions.into_iter() {
-                let debt = humanize_u256(subgraph_position.tvl.0, 18)
+                let weight = humanize_u256(subgraph_position.tvl.0, 18)
                     .map_err(LiquityV2SubgraphClientError::HumanizeAmount)?;
 
-                positions.push(DebtPosition {
+                positions.push(BasePosition {
                     id: subgraph_position.id.0,
                     owner: subgraph_position.owner.0,
+                    accrued_for_seconds: 0,
                     last_accrued_at: campaign_start_timestamp,
-                    debt,
-                    minimum_debt: debt,
+                    weight,
+                    minimum_weight: weight,
                 });
             }
 
@@ -439,18 +445,21 @@ impl LiquityV2SubgraphClient {
 
     pub async fn fetch_stability_pool_updates_in_range(
         &self,
-        from: i64,
-        to: i64,
+        from: NaiveDateTime,
+        to: NaiveDateTime,
         collateral: Address,
     ) -> Result<Vec<StabilityPoolUpdate>, LiquityV2SubgraphClientError> {
         if to <= from {
             return Err(LiquityV2SubgraphClientError::InvalidRange(to, from));
         }
 
+        let from = from.and_utc().timestamp();
         let from = Some(SerdeU256(
             from.try_into()
-                .map_err(LiquityV2SubgraphClientError::ConvertI64ToU256)?,
+            .map_err(LiquityV2SubgraphClientError::ConvertI64ToU256)?,
         ));
+
+        let to = to.and_utc().timestamp();
         let to = Some(SerdeU256(
             to.try_into()
                 .map_err(LiquityV2SubgraphClientError::ConvertI64ToU256)?,

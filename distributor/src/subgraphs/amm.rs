@@ -214,7 +214,7 @@ pub enum FetchAmmPoolPositionsAtBlockError {
 #[derive(Error, Debug)]
 pub enum FetchAmmPoolUpdatesInRangeError {
     #[error("Invalid time range given: {0} comes before or is the same as {1}")]
-    InvalidRange(i64, i64),
+    InvalidRange(NaiveDateTime, NaiveDateTime),
     #[error("An error occurred when executing the subgraph query")]
     Query(#[source] SubgraphQueryError),
     #[error("Error while converting update timestamp to U256")]
@@ -329,8 +329,8 @@ impl AmmSubgraphClient {
 
     pub async fn fetch_amm_pool_updates_in_range(
         &self,
-        from: i64,
-        to: i64,
+        from: NaiveDateTime,
+        to: NaiveDateTime,
         pool_address: Address,
     ) -> Result<Vec<AmmPoolUpdate>, FetchAmmPoolUpdatesInRangeError> {
         if to <= from {
@@ -339,10 +339,13 @@ impl AmmSubgraphClient {
 
         let page_size = SUBGRAPH_PAGE_SIZE / 3;
 
+        let from = from.and_utc().timestamp();
         let from = Some(SerdeU256(
             from.try_into()
                 .map_err(FetchAmmPoolUpdatesInRangeError::ConvertNaiveDateTime)?,
         ));
+
+        let to = to.and_utc().timestamp();
         let to = Some(SerdeU256(
             to.try_into()
                 .map_err(FetchAmmPoolUpdatesInRangeError::ConvertNaiveDateTime)?,

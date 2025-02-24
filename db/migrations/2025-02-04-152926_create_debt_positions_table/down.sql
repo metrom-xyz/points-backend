@@ -1,1 +1,0 @@
-DROP TABLE debt_positions;

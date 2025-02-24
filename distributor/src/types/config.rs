@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde::Deserialize;
 
@@ -13,7 +13,6 @@ pub struct DbConfig {
 #[derive(Deserialize)]
 pub struct LiquityV2SubgraphsConfig {
     pub liquity_v2: String,
-    pub amm: String,
 }
 
 #[derive(Deserialize)]
@@ -21,10 +20,8 @@ pub struct CampaignConfig {
     pub id: i32,
     pub from: i64,
     pub to: i64,
-    pub multiplier: f64,
-    pub interval_seconds: i32,
-    #[serde(flatten)]
     pub target: CampaignTarget,
+    pub multipliers: BTreeMap<i32, f64>,
 }
 
 #[derive(Deserialize)]
@@ -36,6 +33,7 @@ pub struct BrandConfig {
 #[derive(Deserialize)]
 pub struct ChainConfig {
     pub blocks_subgraph_url: String,
+    pub dex_subgraph_urls: HashMap<String, String>,
     pub brands: HashMap<String, BrandConfig>,
 }
 
