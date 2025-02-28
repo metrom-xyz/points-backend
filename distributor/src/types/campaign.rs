@@ -10,12 +10,7 @@ use thiserror::Error;
 use tokio_postgres::types::{FromSql, ToSql};
 
 #[derive(Debug, Deserialize)]
-pub struct DebtTarget {
-    pub collateral: Address,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct StabilityPoolTarget {
+pub struct CollateralTarget {
     pub collateral: Address,
 }
 
@@ -97,8 +92,8 @@ pub struct AmmPoolTarget {
 #[serde(rename_all = "kebab-case")]
 #[serde(tag = "type")]
 pub enum CampaignTarget {
-    Debt(DebtTarget),
-    StabilityPool(StabilityPoolTarget),
+    Debt(CollateralTarget),
+    StabilityPool(CollateralTarget),
     AmmPoolLiquidity(AmmPoolTarget),
 }
 

@@ -12,11 +12,15 @@ use std::{process, sync::Arc};
 use amms_registry::AmmsRegistry;
 use futures::{stream::FuturesUnordered, FutureExt, StreamExt};
 use metrom_commons::cron_scheduler::CronScheduler;
-use subgraphs::liquity_v2::LiquityV2SubgraphClient;
 
 use crate::{
-    db::Db, subgraphs::blocks::BlocksSubgraphClient, tasks::UpdateCampaignsParams,
-    types::config::Config,
+    subgraphs::blocks::BlocksSubgraphClient, tasks::UpdateCampaignsParams, types::config::Config,
+};
+
+#[cfg_attr(test, mockall_double::double)]
+use crate::{
+    db::Db,
+    subgraphs::{amm::AmmSubgraphClient, liquity_v2::LiquityV2SubgraphClient},
 };
 
 pub async fn start() {
@@ -36,9 +40,10 @@ pub async fn start() {
 
         let mut amms_registry = AmmsRegistry::default();
         for (brand, url) in chain_config.dex_subgraph_urls.into_iter() {
-            amms_registry
-                .add(brand, url)
-                .expect("Could not build AMM subgraph client");
+            amms_registry.add(
+                brand,
+                AmmSubgraphClient::new(url).expect("Could not initialize AMM subgraph"),
+            );
         }
         let amms_registry = Arc::new(amms_registry);
 

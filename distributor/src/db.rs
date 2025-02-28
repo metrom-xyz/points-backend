@@ -12,9 +12,7 @@ use tokio_postgres::types::Type;
 use crate::{
     constants::DB_MAX_RECORDS_CHUNK_SIZE,
     types::{
-        campaign::{
-            AmmPoolTarget, Campaign, CampaignTarget, DebtTarget, PoolId, StabilityPoolTarget,
-        },
+        campaign::{AmmPoolTarget, Campaign, CampaignTarget, CollateralTarget, PoolId},
         config::CampaignConfig,
         positions::{AmmPool, AmmPoolPosition, BasePosition},
     },
@@ -52,6 +50,7 @@ pub enum GetProcessableCampaignError {
 
 pub struct Db(deadpool_postgres::Pool);
 
+#[cfg_attr(test, mockall::automock)]
 impl Db {
     pub async fn connect(
         connection_string: String,
@@ -344,14 +343,14 @@ impl Db {
                         .try_get::<_, Option<FixedBytes<20>>>("debt_collateral_address")
                         .map_err(ReadDbError::Extract)?
                     {
-                        CampaignTarget::Debt(DebtTarget {
+                        CampaignTarget::Debt(CollateralTarget {
                             collateral: Address(address),
                         })
                     } else if let Some(address) = row
                         .try_get::<_, Option<FixedBytes<20>>>("stability_pool_collateral_address")
                         .map_err(ReadDbError::Extract)?
                     {
-                        CampaignTarget::StabilityPool(StabilityPoolTarget {
+                        CampaignTarget::StabilityPool(CollateralTarget {
                             collateral: Address(address),
                         })
                     } else if let Some(pool_id) = row
@@ -406,6 +405,7 @@ impl Db {
                     owner,
                     accrued_for_seconds,
                     last_accrued_at,
+                    previously_accrued,
                     weight,
                     minimum_weight
                 FROM debt_positions
@@ -427,6 +427,9 @@ impl Db {
                     .map_err(ReadDbError::Extract)?,
                 last_accrued_at: row
                     .try_get("last_accrued_at")
+                    .map_err(ReadDbError::Extract)?,
+                previously_accrued: row
+                    .try_get("previously_accrued")
                     .map_err(ReadDbError::Extract)?,
                 weight: row.try_get("weight").map_err(ReadDbError::Extract)?,
                 minimum_weight: row
@@ -476,6 +479,7 @@ impl Db {
                         owner,
                         accrued_for_seconds,
                         last_accrued_at,
+                        previously_accrued,
                         usd_value,
                         minimum_usd_value,
                         lower_tick,
@@ -501,6 +505,9 @@ impl Db {
                         .map_err(ReadDbError::Extract)?,
                     last_accrued_at: row
                         .try_get("last_accrued_at")
+                        .map_err(ReadDbError::Extract)?,
+                    previously_accrued: row
+                        .try_get("previously_accrued")
                         .map_err(ReadDbError::Extract)?,
                     weight: row.try_get("weight").map_err(ReadDbError::Extract)?,
                     minimum_weight: row

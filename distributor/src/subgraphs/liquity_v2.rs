@@ -231,6 +231,7 @@ pub enum LiquityV2SubgraphClientError {
 
 pub struct LiquityV2SubgraphClient(SubgraphClient);
 
+#[cfg_attr(test, mockall::automock)]
 impl LiquityV2SubgraphClient {
     pub fn new<U: reqwest::IntoUrl + 'static>(url: U) -> Result<Self, SubgraphClientError> {
         Ok(Self(SubgraphClient::new(
@@ -280,6 +281,7 @@ impl LiquityV2SubgraphClient {
                     owner: trove.owner.0,
                     accrued_for_seconds: 0,
                     last_accrued_at: campaign_start_timestamp,
+                    previously_accrued: 0.0,
                     weight,
                     minimum_weight: weight,
                 });
@@ -430,6 +432,7 @@ impl LiquityV2SubgraphClient {
                     owner: subgraph_position.owner.0,
                     accrued_for_seconds: 0,
                     last_accrued_at: campaign_start_timestamp,
+                    previously_accrued: 0.0,
                     weight,
                     minimum_weight: weight,
                 });
@@ -456,7 +459,7 @@ impl LiquityV2SubgraphClient {
         let from = from.and_utc().timestamp();
         let from = Some(SerdeU256(
             from.try_into()
-            .map_err(LiquityV2SubgraphClientError::ConvertI64ToU256)?,
+                .map_err(LiquityV2SubgraphClientError::ConvertI64ToU256)?,
         ));
 
         let to = to.and_utc().timestamp();

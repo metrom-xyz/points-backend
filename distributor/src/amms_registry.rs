@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
-use metrom_commons::clients::subgraph::SubgraphClientError;
 use thiserror::Error;
 
+#[cfg_attr(test, mockall_double::double)]
 use crate::subgraphs::amm::AmmSubgraphClient;
 
 #[derive(Error, Debug)]
@@ -17,11 +17,8 @@ pub struct AmmsRegistry {
 }
 
 impl AmmsRegistry {
-    pub fn add(&mut self, brand: String, url: String) -> Result<(), SubgraphClientError> {
-        self.inner
-            .insert(brand.clone(), AmmSubgraphClient::new(url)?);
-
-        Ok(())
+    pub fn add(&mut self, brand: String, amm_subgraph_client: AmmSubgraphClient) {
+        self.inner.insert(brand.clone(), amm_subgraph_client);
     }
 
     pub fn try_get(&self, brand: &String) -> Result<&AmmSubgraphClient, AmmsRegistryError> {

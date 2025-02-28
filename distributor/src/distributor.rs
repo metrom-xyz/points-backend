@@ -20,7 +20,7 @@ pub struct Distributor<'a, E, P: BasePositionExt<E>> {
 
 impl<E, P: BasePositionExt<E>> Distributor<'_, E, P> {
     pub fn distribute_points(&mut self, time: NaiveDateTime) {
-        let time = time.and_utc().timestamp();
+        let timestamp = time.and_utc().timestamp();
 
         for position in self.positions_by_id.values_mut() {
             let position = position.base_mut();
@@ -32,37 +32,41 @@ impl<E, P: BasePositionExt<E>> Distributor<'_, E, P> {
             }
 
             let accrued_for_seconds_since_last_time =
-                (time - position.last_accrued_at.and_utc().timestamp()) as i32;
+                (timestamp - position.last_accrued_at.and_utc().timestamp()) as i32;
             if accrued_for_seconds_since_last_time == 0 {
                 continue;
             }
 
             position.accrued_for_seconds += accrued_for_seconds_since_last_time;
 
-            let mut applicable_factor = 0.0;
+            let mut consumed_interval = 0;
+            let mut accrued_points = 0.0;
             for (interval_seconds, factor) in self.campaign.multipliers.iter() {
                 if position.accrued_for_seconds < *interval_seconds {
                     break;
                 }
-                applicable_factor = *factor;
+
+                accrued_points += position.minimum_weight * (*factor);
+                consumed_interval = *interval_seconds;
             }
 
-            // Handle repeated applications of the last multiplier
-            if let Some(interval_seconds) = self.campaign.multipliers.keys().last() {
-                if position.accrued_for_seconds > *interval_seconds {
-                    applicable_factor *= 1.0
-                        + ((position.accrued_for_seconds - *interval_seconds) / *interval_seconds)
-                            as f64;
-                }
+            // Handle overflow into the last interval
+            if let Some((last_interval, last_factor)) = self.campaign.multipliers.iter().last() {
+                let remaining_time = position.accrued_for_seconds - consumed_interval;
+                let multiplier = (remaining_time / last_interval) as f64;
+                accrued_points += position.minimum_weight * multiplier * (*last_factor);
             }
 
-            let accrued_points = position.minimum_weight * applicable_factor;
             if accrued_points == 0.0 {
                 continue;
             }
 
+            let total_accrued_points = self.points_by_owner.entry(position.owner).or_default();
+            *total_accrued_points += accrued_points;
+
             position.minimum_weight = position.weight;
-            *self.points_by_owner.entry(position.owner).or_default() += accrued_points;
+            position.last_accrued_at = time;
+            position.previously_accrued = *total_accrued_points;
         }
     }
 
@@ -90,7 +94,7 @@ impl<E, P: BasePositionExt<E>> Distributor<'_, E, P> {
 }
 
 impl<'a> Distributor<'a, (), BasePosition> {
-    pub fn from_debt_positions(campaign: &'a Campaign, positions: Vec<BasePosition>) -> Self {
+    pub fn from_base_positions(campaign: &'a Campaign, positions: Vec<BasePosition>) -> Self {
         Self {
             campaign,
             positions_by_id: positions

@@ -15,6 +15,7 @@ pub struct BasePosition {
     pub owner: Address,
     pub accrued_for_seconds: i32,
     pub last_accrued_at: NaiveDateTime,
+    pub previously_accrued: f64,
     pub weight: f64,
     pub minimum_weight: f64,
 }
@@ -61,6 +62,7 @@ impl AmmPoolPosition {
                 owner,
                 last_accrued_at,
                 accrued_for_seconds: 0,
+                previously_accrued: 0.0,
                 weight: 0.0,
                 minimum_weight: 0.0,
             },

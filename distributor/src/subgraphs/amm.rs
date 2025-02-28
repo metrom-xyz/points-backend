@@ -225,6 +225,7 @@ pub enum FetchAmmPoolUpdatesInRangeError {
 
 pub struct AmmSubgraphClient(SubgraphClient);
 
+#[cfg_attr(test, mockall::automock)]
 impl AmmSubgraphClient {
     pub fn new<U: reqwest::IntoUrl + 'static>(url: U) -> Result<Self, SubgraphClientError> {
         Ok(Self(SubgraphClient::new(
