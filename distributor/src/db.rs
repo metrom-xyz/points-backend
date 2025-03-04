@@ -228,10 +228,10 @@ impl Db {
             .await
             .map_err(WriteDbError::Connect)?
             .execute(
-                "INSERT INTO amm_pool_targets(chain_id, campaign_id, pool_id)
-                SELECT chain_id, id, pool_id
-                FROM UNNEST($1::INTEGER[], $2::INTEGER[], $3::BYTEA[])
-                AS t(chain_id, id, pool_id)
+                "INSERT INTO amm_pool_targets(chain_id, campaign_id, brand, pool_id)
+                SELECT chain_id, id, brand, pool_id
+                FROM UNNEST($1::INTEGER[], $2::INTEGER[], $3::VARCHAR[], $4::BYTEA[])
+                AS t(chain_id, id, brand, pool_id)
                 ON CONFLICT (chain_id, campaign_id) DO NOTHING",
                 &[
                     &params.amm_pool_targets.chain_ids,
