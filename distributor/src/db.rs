@@ -561,10 +561,9 @@ impl Db {
                     FROM UNNEST (
                         $3::BYTEA[],
                         $4::BYTEA[],
-                        $5::INTEGER[],
-                        $6::TIMESTAMP[],
-                        $7::DOUBLE PRECISION[],
-                        $8::DOUBLE PRECISION[]
+                        $5::TIMESTAMP[],
+                        $6::DOUBLE PRECISION[],
+                        $7::DOUBLE PRECISION[]
                     )
                     AS t(
                         id,
@@ -658,13 +657,12 @@ impl Db {
                     FROM UNNEST (
                         $3::BYTEA[],
                         $4::BYTEA[],
-                        $5::INTEGER[],
-                        $6::TIMESTAMP[],
+                        $5::TIMESTAMP[],
+                        $6::DOUBLE PRECISION[],
                         $7::DOUBLE PRECISION[],
-                        $8::DOUBLE PRECISION[],
+                        $8::INTEGER[],
                         $9::INTEGER[],
-                        $10::INTEGER[],
-                        $11::NUMERIC[]
+                        $10::NUMERIC[]
                     )
                     AS t(
                         id,
