@@ -21,7 +21,8 @@ pub struct CampaignConfig {
     pub from: i64,
     pub to: i64,
     pub target: CampaignTarget,
-    pub multipliers: BTreeMap<i32, f64>,
+    pub interval_seconds: i32,
+    pub multiplier: f64,
 }
 
 #[derive(Deserialize)]

@@ -279,9 +279,7 @@ impl LiquityV2SubgraphClient {
                 positions.push(BasePosition {
                     id: trove.id.0,
                     owner: trove.owner.0,
-                    accrued_for_seconds: 0,
                     last_accrued_at: campaign_start_timestamp,
-                    previously_accrued: 0.0,
                     weight,
                     minimum_weight: weight,
                 });
@@ -430,9 +428,7 @@ impl LiquityV2SubgraphClient {
                 positions.push(BasePosition {
                     id: subgraph_position.id.0,
                     owner: subgraph_position.owner.0,
-                    accrued_for_seconds: 0,
                     last_accrued_at: campaign_start_timestamp,
-                    previously_accrued: 0.0,
                     weight,
                     minimum_weight: weight,
                 });

@@ -1,4 +1,7 @@
-use std::collections::{hash_map::Entry, HashMap};
+use std::{
+    collections::{hash_map::Entry, HashMap},
+    time::Duration,
+};
 
 use alloy::primitives::{Address, Bytes};
 use chrono::NaiveDateTime;
@@ -31,42 +34,23 @@ impl<E, P: BasePositionExt<E>> Distributor<'_, E, P> {
                 continue;
             }
 
-            let accrued_for_seconds_since_last_time =
+            let accrual_interval =
                 (timestamp - position.last_accrued_at.and_utc().timestamp()) as i32;
-            if accrued_for_seconds_since_last_time == 0 {
-                continue;
-            }
 
-            position.accrued_for_seconds += accrued_for_seconds_since_last_time;
-
-            let mut consumed_interval = 0;
             let mut accrued_points = 0.0;
-            for (interval_seconds, factor) in self.campaign.multipliers.iter() {
-                if position.accrued_for_seconds < *interval_seconds {
-                    break;
-                }
 
-                accrued_points += position.minimum_weight * (*factor);
-                consumed_interval = *interval_seconds;
-            }
-
-            // Handle overflow into the last interval
-            if let Some((last_interval, last_factor)) = self.campaign.multipliers.iter().last() {
-                let remaining_time = position.accrued_for_seconds - consumed_interval;
-                let multiplier = (remaining_time / last_interval) as f64;
-                accrued_points += position.minimum_weight * multiplier * (*last_factor);
+            for _ in 0..(accrual_interval / self.campaign.interval_seconds) {
+                accrued_points += position.minimum_weight * self.campaign.multiplier;
+                position.minimum_weight = position.weight;
+                position.last_accrued_at +=
+                    Duration::from_secs(self.campaign.interval_seconds as u64);
             }
 
             if accrued_points == 0.0 {
                 continue;
             }
 
-            let total_accrued_points = self.points_by_owner.entry(position.owner).or_default();
-            *total_accrued_points += accrued_points;
-
-            position.minimum_weight = position.weight;
-            position.last_accrued_at = time;
-            position.previously_accrued = *total_accrued_points;
+            *self.points_by_owner.entry(position.owner).or_default() += accrued_points;
         }
     }
 

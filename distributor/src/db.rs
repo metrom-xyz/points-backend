@@ -1,7 +1,4 @@
-use std::{
-    collections::{hash_map::Entry, BTreeMap, HashMap},
-    fmt::Debug,
-};
+use std::{collections::HashMap, fmt::Debug};
 
 use alloy::primitives::{Address, FixedBytes, U256};
 use chrono::{DateTime, NaiveDateTime};
@@ -73,6 +70,8 @@ impl Db {
             ids: Vec<i32>,
             froms: Vec<NaiveDateTime>,
             tos: Vec<NaiveDateTime>,
+            interval_seconds: Vec<i32>,
+            multipliers: Vec<f64>,
         }
 
         struct StoreBaseTargetsParams {
@@ -87,19 +86,11 @@ impl Db {
             pool_ids: Vec<PoolId>,
         }
 
-        struct StoreMultipliersParams {
-            chain_ids: Vec<i32>,
-            campaign_ids: Vec<i32>,
-            interval_seconds: Vec<i32>,
-            factors: Vec<f64>,
-        }
-
         struct StoreParams {
             campaigns: StoreCampaignsParams,
             debt_targets: StoreBaseTargetsParams,
             stability_pool_targets: StoreBaseTargetsParams,
             amm_pool_targets: StoreAmmPoolTargetsParams,
-            multipliers: StoreMultipliersParams,
         }
 
         let mut params = StoreParams {
@@ -109,6 +100,8 @@ impl Db {
                 ids: vec![],
                 froms: vec![],
                 tos: vec![],
+                interval_seconds: vec![],
+                multipliers: vec![],
             },
             debt_targets: StoreBaseTargetsParams {
                 chain_ids: vec![],
@@ -124,12 +117,6 @@ impl Db {
                 chain_ids: vec![],
                 campaign_ids: vec![],
                 pool_ids: vec![],
-            },
-            multipliers: StoreMultipliersParams {
-                chain_ids: vec![],
-                campaign_ids: vec![],
-                interval_seconds: vec![],
-                factors: vec![],
             },
         };
 
@@ -147,6 +134,11 @@ impl Db {
                     .unwrap()
                     .naive_utc(),
             );
+            params
+                .campaigns
+                .interval_seconds
+                .push(campaign.interval_seconds);
+            params.campaigns.multipliers.push(campaign.multiplier);
 
             match campaign.target {
                 CampaignTarget::Debt(target) => {
@@ -167,13 +159,6 @@ impl Db {
                     params.amm_pool_targets.campaign_ids.push(campaign.id);
                     params.amm_pool_targets.pool_ids.push(target.pool_id);
                 }
-            }
-
-            for (interval_seconds, factor) in campaign.multipliers {
-                params.multipliers.chain_ids.push(chain_id);
-                params.multipliers.campaign_ids.push(campaign.id);
-                params.multipliers.interval_seconds.push(interval_seconds);
-                params.multipliers.factors.push(factor);
             }
         }
 
@@ -255,26 +240,6 @@ impl Db {
             .await
             .map_err(WriteDbError::Write)?;
 
-        self.0
-            .get()
-            .await
-            .map_err(WriteDbError::Connect)?
-            .execute(
-                "INSERT INTO multipliers(chain_id, campaign_id, interval_seconds, factor)
-                SELECT chain_id, id, interval_seconds, factor
-                FROM UNNEST($1::INTEGER[], $2::INTEGER[], $3::INTEGER[], $4::DOUBLE PRECISION[])
-                AS t(chain_id, id, interval_seconds, factor)
-                ON CONFLICT (chain_id, campaign_id, interval_seconds, factor) DO NOTHING",
-                &[
-                    &params.multipliers.chain_ids,
-                    &params.multipliers.campaign_ids,
-                    &params.multipliers.interval_seconds,
-                    &params.multipliers.factors,
-                ],
-            )
-            .await
-            .map_err(WriteDbError::Write)?;
-
         Ok(stored)
     }
 
@@ -296,15 +261,13 @@ impl Db {
                     c.from,
                     c.to,
                     c.updated_at,
+                    c.interval_seconds,
+                    c.multiplier,
                     dt.collateral_address AS debt_collateral_address,
                     st.collateral_address AS stability_pool_collateral_address,
                     at.pool_id AS amm_pool_id,
                     at.brand AS amm_brand,
-                    m.interval_seconds as multiplier_interval_seconds,
-                    m.factor as multiplier_factor
                 FROM campaigns c
-                    JOIN multiplier m ON c.id = m.campaign_id
-                        AND c.chain_id = m.chain_id
                     LEFT JOIN debt_targets dt ON c.id = dt.campaign_id
                         AND c.chain_id = dt.chain_id
                     LEFT JOIN stability_pool_targets st ON c.id = st.campaign_id
@@ -324,69 +287,51 @@ impl Db {
             .await
             .map_err(ReadDbError::Fetch)?;
 
-        let mut campaigns = HashMap::new();
+        let mut campaigns = vec![];
         for row in rows.into_iter() {
             let id = row.try_get("id").map_err(ReadDbError::Extract)?;
 
-            match campaigns.entry(id) {
-                Entry::Occupied(mut entry) => {
-                    let campaign: &mut Campaign = entry.get_mut();
-                    campaign.multipliers.insert(
-                        row.try_get("multiplier_interval_seconds")
-                            .map_err(ReadDbError::Extract)?,
-                        row.try_get("multiplier_factor")
-                            .map_err(ReadDbError::Extract)?,
-                    );
-                }
-                Entry::Vacant(entry) => {
-                    let target = if let Some(address) = row
-                        .try_get::<_, Option<FixedBytes<20>>>("debt_collateral_address")
-                        .map_err(ReadDbError::Extract)?
-                    {
-                        CampaignTarget::Debt(CollateralTarget {
-                            collateral: Address(address),
-                        })
-                    } else if let Some(address) = row
-                        .try_get::<_, Option<FixedBytes<20>>>("stability_pool_collateral_address")
-                        .map_err(ReadDbError::Extract)?
-                    {
-                        CampaignTarget::StabilityPool(CollateralTarget {
-                            collateral: Address(address),
-                        })
-                    } else if let Some(pool_id) = row
-                        .try_get::<_, Option<PoolId>>("amm_pool_id")
-                        .map_err(ReadDbError::Extract)?
-                    {
-                        CampaignTarget::AmmPoolLiquidity(AmmPoolTarget {
-                            brand: row.try_get("amm_brand").map_err(ReadDbError::Extract)?,
-                            pool_id,
-                        })
-                    } else {
-                        return Err(GetProcessableCampaignError::NoTarget(id));
-                    };
+            let target = if let Some(address) = row
+                .try_get::<_, Option<FixedBytes<20>>>("debt_collateral_address")
+                .map_err(ReadDbError::Extract)?
+            {
+                CampaignTarget::Debt(CollateralTarget {
+                    collateral: Address(address),
+                })
+            } else if let Some(address) = row
+                .try_get::<_, Option<FixedBytes<20>>>("stability_pool_collateral_address")
+                .map_err(ReadDbError::Extract)?
+            {
+                CampaignTarget::StabilityPool(CollateralTarget {
+                    collateral: Address(address),
+                })
+            } else if let Some(pool_id) = row
+                .try_get::<_, Option<PoolId>>("amm_pool_id")
+                .map_err(ReadDbError::Extract)?
+            {
+                CampaignTarget::AmmPoolLiquidity(AmmPoolTarget {
+                    brand: row.try_get("amm_brand").map_err(ReadDbError::Extract)?,
+                    pool_id,
+                })
+            } else {
+                return Err(GetProcessableCampaignError::NoTarget(id));
+            };
 
-                    let mut multipliers = BTreeMap::new();
-                    multipliers.insert(
-                        row.try_get("multiplier_interval_seconds")
-                            .map_err(ReadDbError::Extract)?,
-                        row.try_get("multiplier_factor")
-                            .map_err(ReadDbError::Extract)?,
-                    );
-
-                    entry.insert(Campaign {
-                        chain_id: row.try_get("chain_id").map_err(ReadDbError::Extract)?,
-                        id,
-                        from: row.try_get("from").map_err(ReadDbError::Extract)?,
-                        to: row.try_get("to").map_err(ReadDbError::Extract)?,
-                        updated_at: row.try_get("updated_at").map_err(ReadDbError::Extract)?,
-                        target,
-                        multipliers,
-                    });
-                }
-            }
+            campaigns.push(Campaign {
+                chain_id: row.try_get("chain_id").map_err(ReadDbError::Extract)?,
+                id,
+                from: row.try_get("from").map_err(ReadDbError::Extract)?,
+                to: row.try_get("to").map_err(ReadDbError::Extract)?,
+                updated_at: row.try_get("updated_at").map_err(ReadDbError::Extract)?,
+                target,
+                interval_seconds: row
+                    .try_get("interval_seconds")
+                    .map_err(ReadDbError::Extract)?,
+                multiplier: row.try_get("multiplier").map_err(ReadDbError::Extract)?,
+            });
         }
 
-        Ok(campaigns.into_values().collect())
+        Ok(campaigns)
     }
 
     pub async fn get_campaign_base_positions(
@@ -403,9 +348,7 @@ impl Db {
                 "SELECT
                     id,
                     owner,
-                    accrued_for_seconds,
                     last_accrued_at,
-                    previously_accrued,
                     weight,
                     minimum_weight
                 FROM debt_positions
@@ -422,14 +365,8 @@ impl Db {
             positions.push(BasePosition {
                 id: id.into(),
                 owner: Address(row.try_get("owner").map_err(ReadDbError::Extract)?),
-                accrued_for_seconds: row
-                    .try_get("accrued_for_seconds")
-                    .map_err(ReadDbError::Extract)?,
                 last_accrued_at: row
                     .try_get("last_accrued_at")
-                    .map_err(ReadDbError::Extract)?,
-                previously_accrued: row
-                    .try_get("previously_accrued")
                     .map_err(ReadDbError::Extract)?,
                 weight: row.try_get("weight").map_err(ReadDbError::Extract)?,
                 minimum_weight: row
@@ -477,9 +414,7 @@ impl Db {
                 "SELECT 
                         id,
                         owner,
-                        accrued_for_seconds,
                         last_accrued_at,
-                        previously_accrued,
                         usd_value,
                         minimum_usd_value,
                         lower_tick,
@@ -500,14 +435,8 @@ impl Db {
                 base: BasePosition {
                     id: id.into(),
                     owner: Address(row.try_get("owner").map_err(ReadDbError::Extract)?),
-                    accrued_for_seconds: row
-                        .try_get("accrued_for_seconds")
-                        .map_err(ReadDbError::Extract)?,
                     last_accrued_at: row
                         .try_get("last_accrued_at")
-                        .map_err(ReadDbError::Extract)?,
-                    previously_accrued: row
-                        .try_get("previously_accrued")
                         .map_err(ReadDbError::Extract)?,
                     weight: row.try_get("weight").map_err(ReadDbError::Extract)?,
                     minimum_weight: row
@@ -579,7 +508,6 @@ impl Db {
         struct UpdateBasePositionsParams<'a> {
             ids: Vec<&'a [u8]>,
             owners: Vec<FixedBytes<20>>,
-            accrued_for_seconds: Vec<i32>,
             last_accrued_ats: Vec<NaiveDateTime>,
             weights: Vec<f64>,
             minimum_weights: Vec<f64>,
@@ -590,7 +518,6 @@ impl Db {
                 UpdateBasePositionsParams {
                     ids: vec![],
                     owners: vec![],
-                    accrued_for_seconds: vec![],
                     last_accrued_ats: vec![],
                     weights: vec![],
                     minimum_weights: vec![],
@@ -598,7 +525,6 @@ impl Db {
                 |mut acc, position| {
                     acc.ids.push(&position.id);
                     acc.owners.push(position.owner.0);
-                    acc.accrued_for_seconds.push(position.accrued_for_seconds);
                     acc.last_accrued_ats.push(position.last_accrued_at);
                     acc.weights.push(position.weight);
                     acc.minimum_weights.push(position.minimum_weight);
@@ -614,7 +540,6 @@ impl Db {
                         campaign_id,
                         id,
                         owner,
-                        accrued_for_seconds,
                         last_accrued_at,
                         weight,
                         minimum_weight
@@ -624,7 +549,6 @@ impl Db {
                         $2,
                         id,
                         owner,
-                        accrued_for_seconds,
                         last_accrued_at,
                         weight,
                         minimum_weight
@@ -639,7 +563,6 @@ impl Db {
                     AS t(
                         id,
                         owner,
-                        accrued_for_seconds,
                         last_accrued_at,
                         weight,
                         minimum_weight
@@ -647,7 +570,6 @@ impl Db {
                     ON CONFLICT (chain_id, campaign_id, id)
                     DO UPDATE SET
                         owner = EXCLUDED.owner,
-                        accrued_for_seconds = EXCLUDED.accrued_for_seconds,
                         last_accrued_at = EXCLUDED.last_accrued_at,
                         weight = EXCLUDED.weight,
                         minimum_weight = EXCLUDED.minimum_weight",
@@ -656,7 +578,6 @@ impl Db {
                         &updated_campaign.id,
                         &params.ids,
                         &params.owners,
-                        &params.accrued_for_seconds,
                         &params.last_accrued_ats,
                         &params.weights,
                         &params.minimum_weights,
@@ -669,7 +590,6 @@ impl Db {
         struct UpdateAmmPoolPositionsParams<'a> {
             ids: Vec<&'a [u8]>,
             owners: Vec<FixedBytes<20>>,
-            accrued_for_seconds: Vec<i32>,
             last_accrued_ats: Vec<NaiveDateTime>,
             weights: Vec<f64>,
             minimum_weights: Vec<f64>,
@@ -683,7 +603,6 @@ impl Db {
                 UpdateAmmPoolPositionsParams {
                     ids: vec![],
                     owners: vec![],
-                    accrued_for_seconds: vec![],
                     last_accrued_ats: vec![],
                     weights: vec![],
                     minimum_weights: vec![],
@@ -694,8 +613,6 @@ impl Db {
                 |mut acc, position| {
                     acc.ids.push(&position.base.id);
                     acc.owners.push(position.base.owner.0);
-                    acc.accrued_for_seconds
-                        .push(position.base.accrued_for_seconds);
                     acc.last_accrued_ats.push(position.base.last_accrued_at);
                     acc.weights.push(position.base.weight);
                     acc.minimum_weights.push(position.base.minimum_weight);
@@ -714,7 +631,6 @@ impl Db {
                         campaign_id,
                         id,
                         owner,
-                        accrued_for_seconds,
                         last_accrued_at,
                         weight,
                         minimum_weight,
@@ -727,7 +643,6 @@ impl Db {
                         $2,
                         id,
                         owner,
-                        accrued_for_seconds,
                         last_accrued_at,
                         weight,
                         minimum_weight,
@@ -748,7 +663,6 @@ impl Db {
                     AS t(
                         id,
                         owner,
-                        accrued_for_seconds,
                         last_accrued_at,
                         weight,
                         minimum_weight,
@@ -760,7 +674,6 @@ impl Db {
                     DO UPDATE SET
                         owner = EXCLUDED.owner,
                         liquidity = EXCLUDED.liquidity,
-                        accrued_for_seconds = EXCLUDED.accrued_for_seconds,
                         last_accrued_at = EXCLUDED.last_accrued_at,
                         weight = EXCLUDED.weight,
                         minimum_weight = EXCLUDED.minimum_weight",
@@ -769,7 +682,6 @@ impl Db {
                         &updated_campaign.id,
                         &params.ids,
                         &params.owners,
-                        &params.accrued_for_seconds,
                         &params.last_accrued_ats,
                         &params.weights,
                         &params.minimum_weights,

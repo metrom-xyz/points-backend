@@ -126,7 +126,6 @@ pub async fn process_amm_pool_liquidity_campaign(
                             // the position is now ready to accrue points
                             // again, let's reset every counter
                             position.base.minimum_weight = position.base.weight;
-                            position.base.accrued_for_seconds = 0;
                             position.base.last_accrued_at = Utc::now().naive_utc();
                         } else if position.base.weight < position.base.minimum_weight {
                             position.base.minimum_weight = position.base.weight;
@@ -186,10 +185,8 @@ mod test {
             campaign: {
                 from: $campaign_from:expr,
                 to: $campaign_to:expr,
-                multipliers: [$({
-                    interval_seconds: $campaign_multiplier_interval_seconds:expr,
-                    factor: $campaign_multiplier_factor:expr
-                }),*]
+                interval_seconds: $campaign_interval_seconds:expr,
+                multiplier: $campaign_multiplier:expr
             },
             amm_pool: {
                 token0_decimals: $amm_pool_token0_decimals:expr,
@@ -222,9 +219,7 @@ mod test {
                     base: BasePosition {
                         id: id.into(),
                         owner: $position_owner,
-                        accrued_for_seconds: 0,
                         last_accrued_at: chrono::DateTime::from_timestamp($campaign_from, 0).unwrap().naive_utc(),
-                        previously_accrued: 0.0,
                         weight: $position_weight,
                         minimum_weight: $position_minimum_weight,
                     },
@@ -265,9 +260,6 @@ mod test {
             let brand: String = "foo".into();
             amms_registry.add(brand.clone(), amm_subgraph_client);
 
-            let mut multipliers = std::collections::BTreeMap::new();
-            $(multipliers.insert($campaign_multiplier_interval_seconds, $campaign_multiplier_factor);)*
-
             let (_, _, _, mut distributions) = process_amm_pool_liquidity_campaign(
                 Arc::new(db),
                 Arc::new(amms_registry),
@@ -278,7 +270,8 @@ mod test {
                     to,
                     updated_at: Some(chrono::DateTime::from_timestamp(0, 0).unwrap().naive_utc()),
                     target: CampaignTarget::AmmPoolLiquidity(AmmPoolTarget { brand: brand.clone(), pool_id }),
-                    multipliers,
+                    interval_seconds: $campaign_interval_seconds,
+                    multiplier: $campaign_multiplier,
                 },
                 None,
                 from,
@@ -306,7 +299,8 @@ mod test {
             campaign: {
                 from: 0,
                 to: 7,
-                multipliers: [{ interval_seconds: 5, factor: 1.0 }]
+                interval_seconds: 5,
+                multiplier: 1.0
             },
             amm_pool: {
                 token0_decimals: 18,
@@ -324,15 +318,13 @@ mod test {
             updates: [],
             distributions: [{ account: position_owner, amount: 1000.0 }]
         });
-        
+
         test_scenario!({
             campaign: {
                 from: 0,
                 to: 10,
-                multipliers: [
-                    { interval_seconds: 5, factor: 1.0 },
-                    { interval_seconds: 10, factor: 2.0 }
-                ]
+                interval_seconds: 5,
+                multiplier: 1.0
             },
             amm_pool: {
                 token0_decimals: 18,
@@ -348,17 +340,15 @@ mod test {
                 liquidity: U256::ZERO
             }],
             updates: [],
-            distributions: [{ account: position_owner, amount: 3000.0 }]
+            distributions: [{ account: position_owner, amount: 2000.0 }]
         });
-        
+
         test_scenario!({
             campaign: {
                 from: 0,
                 to: 20,
-                multipliers: [
-                    { interval_seconds: 5, factor: 1.0 },
-                    { interval_seconds: 10, factor: 2.0 }
-                ]
+                interval_seconds: 5,
+                multiplier: 1.0
             },
             amm_pool: {
                 token0_decimals: 18,
@@ -374,7 +364,7 @@ mod test {
                 liquidity: U256::ZERO
             }],
             updates: [],
-            distributions: [{ account: position_owner, amount: 5000.0 }]
+            distributions: [{ account: position_owner, amount: 4000.0 }]
         });
     }
 
@@ -387,7 +377,8 @@ mod test {
             campaign: {
                 from: 0,
                 to: 7,
-                multipliers: [{ interval_seconds: 5, factor: 1.0 }]
+                interval_seconds: 5,
+                multiplier: 1.0
             },
             amm_pool: {
                 token0_decimals: 18,
@@ -423,10 +414,8 @@ mod test {
             campaign: {
                 from: 0,
                 to: 10,
-                multipliers: [
-                    { interval_seconds: 5, factor: 1.0 },
-                    { interval_seconds: 10, factor: 2.0 }
-                ]
+                interval_seconds: 5,
+                multiplier: 1.0
             },
             amm_pool: {
                 token0_decimals: 18,
@@ -453,8 +442,8 @@ mod test {
             ],
             updates: [],
             distributions: [
-                { account: first_owner, amount: 3000.0 },
-                { account: second_owner, amount: 1500.0 }
+                { account: first_owner, amount: 2000.0 },
+                { account: second_owner, amount: 1000.0 }
             ]
         });
 
@@ -462,10 +451,8 @@ mod test {
             campaign: {
                 from: 0,
                 to: 20,
-                multipliers: [
-                    { interval_seconds: 5, factor: 1.0 },
-                    { interval_seconds: 10, factor: 2.0 }
-                ]
+                interval_seconds: 5,
+                multiplier: 1.0
             },
             amm_pool: {
                 token0_decimals: 18,
@@ -492,8 +479,8 @@ mod test {
             ],
             updates: [],
             distributions: [
-                { account: first_owner, amount: 5000.0 },
-                { account: second_owner, amount: 2500.0 }
+                { account: first_owner, amount: 4000.0 },
+                { account: second_owner, amount: 2000.0 }
             ]
         });
     }

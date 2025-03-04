@@ -148,7 +148,6 @@ async fn fetch_and_process_debt_updates(
                             // the position is now ready to accrue points
                             // again, let's reset every counter
                             position.minimum_weight = position.weight;
-                            position.accrued_for_seconds = 0;
                             position.last_accrued_at = Utc::now().naive_utc();
                         } else if position.weight < position.minimum_weight {
                             position.minimum_weight = position.weight;
@@ -162,9 +161,7 @@ async fn fetch_and_process_debt_updates(
                         entry.insert(BasePosition {
                             id: update.position_id,
                             owner,
-                            accrued_for_seconds: 0,
                             last_accrued_at: update.timestamp,
-                            previously_accrued: 0.0,
                             weight: delta,
                             minimum_weight: delta,
                         });
@@ -220,7 +217,6 @@ async fn fetch_and_process_stability_pool_updates(
                     // the position is now ready to accrue points
                     // again, let's reset every counter
                     position.minimum_weight = position.weight;
-                    position.accrued_for_seconds = 0;
                     position.last_accrued_at = Utc::now().naive_utc();
                 } else if position.weight < position.minimum_weight {
                     position.minimum_weight = position.weight;
@@ -234,9 +230,7 @@ async fn fetch_and_process_stability_pool_updates(
                 entry.insert(BasePosition {
                     id: update.position_id,
                     owner: update.owner,
-                    accrued_for_seconds: 0,
                     last_accrued_at: update.timestamp,
-                    previously_accrued: 0.0,
                     weight: update.delta,
                     minimum_weight: update.delta,
                 });
@@ -249,31 +243,36 @@ async fn fetch_and_process_stability_pool_updates(
 
 #[cfg(test)]
 mod test {
+    use alloy::primitives::bytes;
+
+    use crate::{
+        timestamp,
+        types::updates::{DebtUpdate, DebtUpdatePayload, StabilityPoolUpdate},
+    };
+
     use super::*;
 
-    enum Variant {
-        Debt,
-        StabilityPool,
+    enum MockedUpdates {
+        Debt(Vec<DebtUpdate>),
+        StabilityPool(Vec<StabilityPoolUpdate>),
     }
 
     macro_rules! test_scenario {
         ({
-            variant: $variant:expr,
             campaign: {
                 from: $campaign_from:expr,
                 to: $campaign_to:expr,
                 target: $campaign_target:expr,
-                multipliers: [$({
-                    interval_seconds: $campaign_multiplier_interval_seconds:expr,
-                    factor: $campaign_multiplier_factor:expr
-                }),*]
+                interval_seconds: $campaign_interval_seconds:expr,
+                multiplier: $campaign_multiplier:expr
             },
             positions: [$({
+                id: $position_id:expr,
                 owner: $position_owner:expr,
                 weight: $position_weight:expr,
-                minimum_weight: $position_minimum_weight:expr,
+                minimum_weight: $position_minimum_weight:expr
             }),*],
-            updates: [$($update:expr),*],
+            updates: $updates:expr,
             distributions: [$({
                 account: $distribution_account_assertion:expr,
                 amount: $distribution_amount_assertion:expr
@@ -286,13 +285,10 @@ mod test {
 
             let mut positions = vec![];
             $(
-                let id = alloy::primitives::B256::random().0;
                 positions.push(BasePosition {
-                    id: id.into(),
+                    id: $position_id,
                     owner: $position_owner,
-                    accrued_for_seconds: 0,
                     last_accrued_at: chrono::DateTime::from_timestamp($campaign_from, 0).unwrap().naive_utc(),
-                    previously_accrued: 0.0,
                     weight: $position_weight,
                     minimum_weight: $position_minimum_weight
                 });
@@ -309,8 +305,8 @@ mod test {
                 .return_once(move |_, _| Ok(positions));
 
             let mut liquity_v2_subgraph_client = LiquityV2SubgraphClient::default();
-            match $variant {
-                Variant::Debt => {
+            match $updates {
+                MockedUpdates::Debt(updates) => {
                     liquity_v2_subgraph_client.expect_fetch_debt_updates_in_range()
                         .times(1)
                         .withf(move |arg_from, arg_to, arg_collateral| {
@@ -319,9 +315,9 @@ mod test {
                             assert_eq!(*arg_collateral, $campaign_target);
                             true
                         })
-                        .return_once(move |_, _, _| Ok(vec![$($update),*]));
+                        .return_once(move |_, _, _| Ok(updates));
                 }
-                Variant::StabilityPool => {
+                MockedUpdates::StabilityPool(updates) => {
                     liquity_v2_subgraph_client.expect_fetch_stability_pool_updates_in_range()
                         .times(1)
                         .withf(move |arg_from, arg_to, arg_collateral| {
@@ -330,12 +326,9 @@ mod test {
                             assert_eq!(*arg_collateral, $campaign_target);
                             true
                         })
-                        .return_once(move |_, _, _| Ok(vec![$($update),*]));
+                        .return_once(move |_, _, _| Ok(updates));
                 }
             };
-
-            let mut multipliers = std::collections::BTreeMap::new();
-            $(multipliers.insert($campaign_multiplier_interval_seconds, $campaign_multiplier_factor);)*
 
             let (_, _, _, mut distributions) = process_base_campaign(
                 Arc::new(db),
@@ -346,11 +339,12 @@ mod test {
                     from,
                     to,
                     updated_at: Some(chrono::DateTime::from_timestamp(0, 0).unwrap().naive_utc()),
-                    target: match $variant {
-                        Variant::Debt => CampaignTarget::Debt(CollateralTarget { collateral: $campaign_target }),
-                        Variant::StabilityPool => CampaignTarget::StabilityPool(CollateralTarget { collateral: $campaign_target }),
+                    target: match $updates {
+                        MockedUpdates::Debt(_) => CampaignTarget::Debt(CollateralTarget { collateral: $campaign_target }),
+                        MockedUpdates::StabilityPool(_) => CampaignTarget::StabilityPool(CollateralTarget { collateral: $campaign_target }),
                     },
-                    multipliers,
+                    interval_seconds: $campaign_interval_seconds,
+                    multiplier: $campaign_multiplier,
                 },
                 None,
                 from,
@@ -360,232 +354,504 @@ mod test {
             .await
             .unwrap();
 
-            $(
-                assert_eq!(
-                    distributions.remove(&$distribution_account_assertion).unwrap(),
-                    $distribution_amount_assertion
-                );
-            )*
-        };
-    }
+            let expected_distributions: Vec<(Address, f64)> =
+                vec![$(($distribution_account_assertion, $distribution_amount_assertion)),*];
 
-    macro_rules! test_scenario_all_variants {
-        ({
-            campaign: {
-                from: $campaign_from:expr,
-                to: $campaign_to:expr,
-                target: $campaign_target:expr,
-                multipliers: [
-                    $({
-                        interval_seconds: $campaign_multiplier_interval_seconds:expr,
-                        factor: $campaign_multiplier_factor:expr
-                    }),*
-                ]
-            },
-            positions: [$({
-                owner: $position_owner:expr,
-                weight: $position_weight:expr,
-                minimum_weight: $position_minimum_weight:expr,
-            }),*],
-            updates: [$($update:expr),*],
-            distributions: [$({
-                account: $distribution_account_assertion:expr,
-                amount: $distribution_amount_assertion:expr
-            }),*]
-        }) => {
-            test_scenario!({
-                variant: Variant::Debt,
-                campaign: {
-                    from: $campaign_from,
-                    to: $campaign_to,
-                    target: $campaign_target,
-                    multipliers: [$({
-                        interval_seconds: $campaign_multiplier_interval_seconds,
-                        factor: $campaign_multiplier_factor
-                    }),*]
-                },
-                positions: [$({
-                    owner: $position_owner,
-                    weight: $position_weight,
-                    minimum_weight: $position_minimum_weight,
-                }),*],
-                updates: [$($update:expr),*],
-                distributions: [$({
-                    account: $distribution_account_assertion,
-                    amount: $distribution_amount_assertion
-                }),*]
-            });
+            if expected_distributions.is_empty() {
+                assert!(distributions.is_empty());
+            } else {
+                for (account, amount) in expected_distributions.into_iter() {
+                    assert_eq!(distributions.remove(&account).unwrap(), amount);
+                }
+            }
 
-            test_scenario!({
-                variant: Variant::StabilityPool,
-                campaign: {
-                    from: $campaign_from,
-                    to: $campaign_to,
-                    target: $campaign_target,
-                    multipliers: [$({
-                        interval_seconds: $campaign_multiplier_interval_seconds,
-                        factor: $campaign_multiplier_factor
-                    }),*]
-                },
-                positions: [$({
-                    owner: $position_owner,
-                    weight: $position_weight,
-                    minimum_weight: $position_minimum_weight,
-                }),*],
-                updates: [$($update:expr),*],
-                distributions: [$({
-                    account: $distribution_account_assertion,
-                    amount: $distribution_amount_assertion
-                }),*]
-            });
         };
     }
 
     #[tokio::test]
-    async fn test_single_position() {
+    async fn test_single_position_debt_no_updates() {
         let position_owner = Address::random();
 
-        test_scenario_all_variants!({
+        test_scenario!({
             campaign: {
                 from: 0,
                 to: 7,
                 target: Address::ZERO,
-                multipliers: [{ interval_seconds: 5, factor: 1.0 }]
+                interval_seconds: 5,
+                multiplier: 1.0
             },
             positions: [{
+                id: bytes!("0x01"),
                 owner: position_owner,
                 weight: 1000.0,
-                minimum_weight: 1000.0,
+                minimum_weight: 1000.0
             }],
-            updates: [],
+            updates: MockedUpdates::Debt(vec![]),
             distributions: [{ account: position_owner, amount: 1000.0 }]
         });
 
-        test_scenario_all_variants!({
+        test_scenario!({
             campaign: {
                 from: 0,
                 to: 10,
                 target: Address::ZERO,
-                multipliers: [
-                    { interval_seconds: 5, factor: 1.0 },
-                    { interval_seconds: 10, factor: 2.0 }
-                ]
+                interval_seconds: 5,
+                multiplier: 1.0
             },
             positions: [{
+                id: bytes!("0x01"),
                 owner: position_owner,
                 weight: 1000.0,
-                minimum_weight: 1000.0,
+                minimum_weight: 1000.0
             }],
-            updates: [],
-            distributions: [{ account: position_owner, amount: 3000.0 }]
+            updates: MockedUpdates::Debt(vec![]),
+            distributions: [{ account: position_owner, amount: 2000.0 }]
         });
 
-        test_scenario_all_variants!({
+        test_scenario!({
             campaign: {
                 from: 0,
                 to: 20,
                 target: Address::ZERO,
-                multipliers: [
-                    { interval_seconds: 5, factor: 1.0 },
-                    { interval_seconds: 10, factor: 2.0 }
-                ]
+                interval_seconds: 5,
+                multiplier: 1.0
             },
             positions: [{
+                id: bytes!("0x01"),
                 owner: position_owner,
                 weight: 1000.0,
-                minimum_weight: 1000.0,
+                minimum_weight: 1000.0
             }],
-            updates: [],
-            distributions: [{ account: position_owner, amount: 5000.0 }]
+            updates: MockedUpdates::Debt(vec![]),
+            distributions: [{ account: position_owner, amount: 4000.0 }]
         });
     }
 
     #[tokio::test]
-    async fn test_multiple_position() {
-        let first_owner = Address::random();
-        let second_owner = Address::random();
+    async fn test_single_position_stability_pool_no_updates() {
+        let position_owner = Address::random();
 
-        test_scenario_all_variants!({
+        test_scenario!({
             campaign: {
                 from: 0,
                 to: 7,
                 target: Address::ZERO,
-                multipliers: [{ interval_seconds: 5, factor: 1.0 }]
+                interval_seconds: 5,
+                multiplier: 1.0
+            },
+            positions: [{
+                id: bytes!("0x01"),
+                owner: position_owner,
+                weight: 1000.0,
+                minimum_weight: 1000.0
+            }],
+            updates: MockedUpdates::StabilityPool(vec![]),
+            distributions: [{ account: position_owner, amount: 1000.0 }]
+        });
+
+        test_scenario!({
+            campaign: {
+                from: 0,
+                to: 10,
+                target: Address::ZERO,
+                interval_seconds: 5,
+                multiplier: 1.0
+            },
+            positions: [{
+                id: bytes!("0x01"),
+                owner: position_owner,
+                weight: 1000.0,
+                minimum_weight: 1000.0
+            }],
+            updates: MockedUpdates::StabilityPool(vec![]),
+            distributions: [{ account: position_owner, amount: 2000.0 }]
+        });
+
+        test_scenario!({
+            campaign: {
+                from: 0,
+                to: 20,
+                target: Address::ZERO,
+                interval_seconds: 5,
+                multiplier: 1.0
+            },
+            positions: [{
+                id: bytes!("0x01"),
+                owner: position_owner,
+                weight: 1000.0,
+                minimum_weight: 1000.0
+            }],
+            updates: MockedUpdates::StabilityPool(vec![]),
+            distributions: [{ account: position_owner, amount: 4000.0 }]
+        });
+    }
+
+    #[tokio::test]
+    async fn test_single_position_debt_with_updates() {
+        let position_owner = Address::random();
+
+        test_scenario!({
+            campaign: {
+                from: 0,
+                to: 7,
+                target: Address::ZERO,
+                interval_seconds: 5,
+                multiplier: 1.0
+            },
+            positions: [{
+                id: bytes!("0x01"),
+                owner: position_owner,
+                weight: 1000.0,
+                minimum_weight: 1000.0
+            }],
+            updates: MockedUpdates::Debt(
+                vec![
+                    DebtUpdate {
+                        position_id: bytes!("0x01"),
+                        timestamp: timestamp!(3),
+                        payload: DebtUpdatePayload::Change {
+                            owner: position_owner,
+                            delta: -500.0
+                        }
+                    }
+                ]
+            ),
+            distributions: [{ account: position_owner, amount: 500.0 }]
+        });
+
+        test_scenario!({
+            campaign: {
+                from: 0,
+                to: 10,
+                target: Address::ZERO,
+                interval_seconds: 5,
+                multiplier: 1.0
+            },
+            positions: [{
+                id: bytes!("0x01"),
+                owner: position_owner,
+                weight: 1000.0,
+                minimum_weight: 1000.0
+            }],
+            updates: MockedUpdates::Debt(
+                vec![
+                    DebtUpdate {
+                        position_id: bytes!("0x01"),
+                        timestamp: timestamp!(3),
+                        payload: DebtUpdatePayload::Change {
+                            owner: position_owner,
+                            delta: -500.0
+                        }
+                    }
+                ]
+            ),
+            distributions: [{ account: position_owner, amount: 1000.0 }]
+        });
+
+        test_scenario!({
+            campaign: {
+                from: 0,
+                to: 7,
+                target: Address::ZERO,
+                interval_seconds: 5,
+                multiplier: 1.0
+            },
+            positions: [{
+                id: bytes!("0x01"),
+                owner: position_owner,
+                weight: 1000.0,
+                minimum_weight: 1000.0
+            }],
+            updates: MockedUpdates::Debt(
+                vec![
+                    DebtUpdate {
+                        position_id: bytes!("0x01"),
+                        timestamp: timestamp!(3),
+                        payload: DebtUpdatePayload::Change {
+                            owner: position_owner,
+                            delta: 500.0
+                        }
+                    }
+                ]
+            ),
+            distributions: [{ account: position_owner, amount: 1000.0 }]
+        });
+
+        test_scenario!({
+            campaign: {
+                from: 0,
+                to: 10,
+                target: Address::ZERO,
+                interval_seconds: 5,
+                multiplier: 1.0
+            },
+            positions: [{
+                id: bytes!("0x01"),
+                owner: position_owner,
+                weight: 1000.0,
+                minimum_weight: 1000.0
+            }],
+            updates: MockedUpdates::Debt(
+                vec![
+                    DebtUpdate {
+                        position_id: bytes!("0x01"),
+                        timestamp: timestamp!(3),
+                        payload: DebtUpdatePayload::Change {
+                            owner: position_owner,
+                            delta: 500.0
+                        }
+                    }
+                ]
+            ),
+            distributions: [{ account: position_owner, amount: 2500.0 }]
+        });
+
+        test_scenario!({
+            campaign: {
+                from: 0,
+                to: 10,
+                target: Address::ZERO,
+                interval_seconds: 5,
+                multiplier: 1.0
+            },
+            positions: [{
+                id: bytes!("0x01"),
+                owner: position_owner,
+                weight: 1000.0,
+                minimum_weight: 1000.0
+            }],
+            updates: MockedUpdates::Debt(
+                vec![
+                    DebtUpdate {
+                        position_id: bytes!("0x01"),
+                        timestamp: timestamp!(3),
+                        payload: DebtUpdatePayload::Change {
+                            owner: position_owner,
+                            delta: -500.0
+                        }
+                    },
+                    DebtUpdate {
+                        position_id: bytes!("0x01"),
+                        timestamp: timestamp!(7),
+                        payload: DebtUpdatePayload::Change {
+                            owner: position_owner,
+                            delta: -500.0
+                        }
+                    }
+                ]
+            ),
+            distributions: [{ account: position_owner, amount: 500.0 }]
+        });
+
+        test_scenario!({
+            campaign: {
+                from: 0,
+                to: 10,
+                target: Address::ZERO,
+                interval_seconds: 5,
+                multiplier: 1.0
+            },
+            positions: [],
+            updates: MockedUpdates::Debt(
+                vec![
+                    DebtUpdate {
+                        position_id: bytes!("0x01"),
+                        timestamp: timestamp!(7),
+                        payload: DebtUpdatePayload::Change {
+                            owner: position_owner,
+                            delta: 500.0
+                        }
+                    }
+                ]
+            ),
+            distributions: []
+        });
+
+        test_scenario!({
+            campaign: {
+                from: 0,
+                to: 10,
+                target: Address::ZERO,
+                interval_seconds: 5,
+                multiplier: 1.0
+            },
+            positions: [],
+            updates: MockedUpdates::Debt(
+                vec![
+                    DebtUpdate {
+                        position_id: bytes!("0x01"),
+                        timestamp: timestamp!(5),
+                        payload: DebtUpdatePayload::Change {
+                            owner: position_owner,
+                            delta: 500.0
+                        }
+                    }
+                ]
+            ),
+            distributions: [{ account: position_owner, amount: 500.0 }]
+        });
+
+        test_scenario!({
+            campaign: {
+                from: 0,
+                to: 7,
+                target: Address::ZERO,
+                interval_seconds: 5,
+                multiplier: 1.0
+            },
+            positions: [{
+                id: bytes!("0x01"),
+                owner: position_owner,
+                weight: 1000.0,
+                minimum_weight: 1000.0
+            }],
+            updates: MockedUpdates::Debt(
+                vec![
+                    DebtUpdate {
+                        position_id: bytes!("0x01"),
+                        timestamp: timestamp!(3),
+                        payload: DebtUpdatePayload::TroveTransfer {
+                            to: Address::ZERO
+                        }
+                    }
+                ]
+            ),
+            distributions: []
+        });
+    }
+
+    #[tokio::test]
+    async fn test_multiple_position_debt_no_update() {
+        let first_owner = Address::random();
+        let second_owner = Address::random();
+
+        test_scenario!({
+            campaign: {
+                from: 0,
+                to: 7,
+                target: Address::ZERO,
+                interval_seconds: 5,
+                multiplier: 1.0
             },
             positions: [
                 {
+                    id: bytes!("0x01"),
                     owner: first_owner,
                     weight: 1000.0,
-                    minimum_weight: 1000.0,
+                    minimum_weight: 1000.0
                 },
                 {
+                    id: bytes!("0x02"),
                     owner: second_owner,
                     weight: 500.0,
-                    minimum_weight: 500.0,
+                    minimum_weight: 500.0
                 }
             ],
-            updates: [],
+            updates: MockedUpdates::Debt(vec![]),
             distributions: [
                 { account: first_owner, amount: 1000.0 },
                 { account: second_owner, amount: 500.0 }
             ]
         });
 
-        test_scenario_all_variants!({
+        test_scenario!({
             campaign: {
                 from: 0,
                 to: 10,
                 target: Address::ZERO,
-                multipliers: [
-                    { interval_seconds: 5, factor: 1.0 },
-                    { interval_seconds: 10, factor: 2.0 }
-                ]
+                interval_seconds: 5,
+                multiplier: 1.0
             },
             positions: [
                 {
+                    id: bytes!("0x01"),
                     owner: first_owner,
                     weight: 1000.0,
-                    minimum_weight: 1000.0,
+                    minimum_weight: 1000.0
                 },
                 {
+                    id: bytes!("0x02"),
                     owner: second_owner,
                     weight: 500.0,
-                    minimum_weight: 500.0,
+                    minimum_weight: 500.0
                 }
             ],
-            updates: [],
+            updates: MockedUpdates::Debt(vec![]),
             distributions: [
-                { account: first_owner, amount: 3000.0 },
-                { account: second_owner, amount: 1500.0 }
+                { account: first_owner, amount: 2000.0 },
+                { account: second_owner, amount: 1000.0 }
             ]
         });
 
-        test_scenario_all_variants!({
+        test_scenario!({
             campaign: {
                 from: 0,
                 to: 20,
                 target: Address::ZERO,
-                multipliers: [
-                    { interval_seconds: 5, factor: 1.0 },
-                    { interval_seconds: 10, factor: 2.0 }
-                ]
+                interval_seconds: 5,
+                multiplier: 1.0
             },
             positions: [
                 {
+                    id: bytes!("0x01"),
                     owner: first_owner,
                     weight: 1000.0,
-                    minimum_weight: 1000.0,
+                    minimum_weight: 1000.0
                 },
                 {
+                    id: bytes!("0x02"),
                     owner: second_owner,
                     weight: 500.0,
-                    minimum_weight: 500.0,
+                    minimum_weight: 500.0
                 }
             ],
-            updates: [],
+            updates: MockedUpdates::Debt(vec![]),
             distributions: [
-                { account: first_owner, amount: 5000.0 },
-                { account: second_owner, amount: 2500.0 }
+                { account: first_owner, amount: 4000.0 },
+                { account: second_owner, amount: 2000.0 }
+            ]
+        });
+    }
+
+    #[tokio::test]
+    async fn test_multiple_position_debt_with_updates() {
+        let first_owner = Address::random();
+        let second_owner = Address::random();
+
+        test_scenario!({
+            campaign: {
+                from: 0,
+                to: 10,
+                target: Address::ZERO,
+                interval_seconds: 5,
+                multiplier: 1.0
+            },
+            positions: [
+                {
+                    id: bytes!("0x01"),
+                    owner: first_owner,
+                    weight: 1000.0,
+                    minimum_weight: 1000.0
+                },
+                {
+                    id: bytes!("0x02"),
+                    owner: second_owner,
+                    weight: 500.0,
+                    minimum_weight: 500.0
+                }
+            ],
+            updates: MockedUpdates::Debt(vec![
+                DebtUpdate {
+                    position_id: bytes!("0x02"),
+                    timestamp: timestamp!(7),
+                    payload: DebtUpdatePayload::TroveTransfer {
+                        to: first_owner
+                    }
+                }
+            ]),
+            distributions: [
+                { account: first_owner, amount: 2500.0 },
+                { account: second_owner, amount: 500.0 }
             ]
         });
     }

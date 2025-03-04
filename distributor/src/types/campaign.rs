@@ -105,5 +105,6 @@ pub struct Campaign {
     pub to: NaiveDateTime,
     pub updated_at: Option<NaiveDateTime>,
     pub target: CampaignTarget,
-    pub multipliers: BTreeMap<i32, f64>,
+    pub interval_seconds: i32,
+    pub multiplier: f64,
 }
