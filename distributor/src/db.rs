@@ -167,10 +167,10 @@ impl Db {
             .await
             .map_err(WriteDbError::Connect)?
             .execute(
-                "INSERT INTO campaigns(chain_id, id, brand, \"from\", \"to\")
+                "INSERT INTO campaigns(chain_id, id, brand, \"from\", \"to\", interval_seconds, multiplier)
                 SELECT chain_id, id, brand, \"from\", \"to\"
-                FROM UNNEST($1::INTEGER[], $2::INTEGER[], $3::VARCHAR[], $4::TIMESTAMP[], $5::TIMESTAMP[])
-                AS t(chain_id, id, brand, \"from\", \"to\")
+                FROM UNNEST($1::INTEGER[], $2::INTEGER[], $3::VARCHAR[], $4::TIMESTAMP[], $5::TIMESTAMP[], $6::INTEGER[], $7::DOUBLE PRECISION[]),
+                AS t(chain_id, id, brand, \"from\", \"to\", interval_seconds, multiplier)
                 ON CONFLICT (chain_id, id) DO NOTHING",
                 &[
                     &params.campaigns.chain_ids,
@@ -178,6 +178,8 @@ impl Db {
                     &params.campaigns.brands,
                     &params.campaigns.froms,
                     &params.campaigns.tos,
+                    &params.campaigns.interval_seconds,
+                    &params.campaigns.multipliers,
                 ],
             )
             .await

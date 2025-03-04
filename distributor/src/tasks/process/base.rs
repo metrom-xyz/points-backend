@@ -4,7 +4,7 @@ use std::{
 };
 
 use alloy::primitives::Address;
-use chrono::{NaiveDateTime, Utc};
+use chrono::NaiveDateTime;
 use metrom_commons::types::LightBlock;
 use thiserror::Error;
 
@@ -148,7 +148,7 @@ async fn fetch_and_process_debt_updates(
                             // the position is now ready to accrue points
                             // again, let's reset every counter
                             position.minimum_weight = position.weight;
-                            position.last_accrued_at = Utc::now().naive_utc();
+                            position.last_accrued_at = update.timestamp;
                         } else if position.weight < position.minimum_weight {
                             position.minimum_weight = position.weight;
                         }
@@ -217,7 +217,7 @@ async fn fetch_and_process_stability_pool_updates(
                     // the position is now ready to accrue points
                     // again, let's reset every counter
                     position.minimum_weight = position.weight;
-                    position.last_accrued_at = Utc::now().naive_utc();
+                    position.last_accrued_at = update.timestamp;
                 } else if position.weight < position.minimum_weight {
                     position.minimum_weight = position.weight;
                 }
@@ -712,6 +712,80 @@ mod test {
                         timestamp: timestamp!(3),
                         payload: DebtUpdatePayload::TroveTransfer {
                             to: Address::ZERO
+                        }
+                    }
+                ]
+            ),
+            distributions: []
+        });
+
+        test_scenario!({
+            campaign: {
+                from: 0,
+                to: 20,
+                target: Address::ZERO,
+                interval_seconds: 5,
+                multiplier: 1.0
+            },
+            positions: [{
+                id: bytes!("0x01"),
+                owner: position_owner,
+                weight: 1000.0,
+                minimum_weight: 1000.0
+            }],
+            updates: MockedUpdates::Debt(
+                vec![
+                    DebtUpdate {
+                        position_id: bytes!("0x01"),
+                        timestamp: timestamp!(3),
+                        payload: DebtUpdatePayload::Change {
+                            owner: position_owner,
+                            delta: -1000.0
+                        }
+                    },
+                    DebtUpdate {
+                        position_id: bytes!("0x01"),
+                        timestamp: timestamp!(14),
+                        payload: DebtUpdatePayload::Change {
+                            owner: position_owner,
+                            delta: 100.0
+                        }
+                    }
+                ]
+            ),
+            distributions: [{ account: position_owner, amount: 100.0 }]
+        });
+
+        test_scenario!({
+            campaign: {
+                from: 0,
+                to: 20,
+                target: Address::ZERO,
+                interval_seconds: 5,
+                multiplier: 1.0
+            },
+            positions: [{
+                id: bytes!("0x01"),
+                owner: position_owner,
+                weight: 1000.0,
+                minimum_weight: 1000.0
+            }],
+            updates: MockedUpdates::Debt(
+                vec![
+                    DebtUpdate {
+                        position_id: bytes!("0x01"),
+                        timestamp: timestamp!(3),
+                        payload: DebtUpdatePayload::Change {
+                            owner: position_owner,
+                            delta: -1000.0
+                        }
+                    },
+                    DebtUpdate {
+                        position_id: bytes!("0x01"),
+                        timestamp: timestamp!(16),
+                        payload: DebtUpdatePayload::Change {
+                            owner: position_owner,
+                            delta: 100.0
                         }
                     }
                 ]

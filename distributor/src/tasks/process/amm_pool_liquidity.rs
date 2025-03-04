@@ -126,7 +126,7 @@ pub async fn process_amm_pool_liquidity_campaign(
                             // the position is now ready to accrue points
                             // again, let's reset every counter
                             position.base.minimum_weight = position.base.weight;
-                            position.base.last_accrued_at = Utc::now().naive_utc();
+                            position.base.last_accrued_at = update.timestamp;
                         } else if position.base.weight < position.base.minimum_weight {
                             position.base.minimum_weight = position.base.weight;
                         }
