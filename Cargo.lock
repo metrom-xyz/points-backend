@@ -1708,7 +1708,7 @@ dependencies = [
 
 [[package]]
 name = "distributor"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "alloy 0.11.1",
  "chrono",
