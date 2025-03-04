@@ -5,7 +5,7 @@ use thiserror::Error;
 use tokio_postgres::types::Type;
 use utoipa::ToSchema;
 
-use crate::types::UtoipaAddress;
+use crate::types::{PoolId, UtoipaAddress, UtoipaPoolId};
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -16,7 +16,7 @@ pub enum PointsSource {
     #[serde(rename_all = "camelCase")]
     StabilityPool { collateral_address: UtoipaAddress },
     #[serde(rename_all = "camelCase")]
-    AmmPoolLiquidity { pool_address: UtoipaAddress },
+    AmmPoolLiquidity { pool_id: UtoipaPoolId },
 }
 
 #[derive(Serialize, ToSchema)]
@@ -72,7 +72,7 @@ impl Db {
                     SUM(amount) AS points,
                     dt.collateral_address AS debt_collateral_address,
                     st.collateral_address AS stability_pool_collateral_address,
-                    at.pool_address AS amm_pool_address
+                    at.pool_id AS amm_pool_id
                 FROM campaigns c
                     JOIN distributions d ON c.chain_id = d.chain_id AND c.id = d.campaign_id
                     LEFT JOIN debt_targets dt ON c.chain_id = dt.chain_id AND c.id = dt.campaign_id
@@ -84,7 +84,7 @@ impl Db {
                 GROUP BY
                     dt.collateral_address,
                     st.collateral_address,
-                    at.pool_address",
+                    at.pool_id",
                 &[(&chain_id, Type::INT4), (&brand, Type::VARCHAR), (&user.0, Type::BYTEA)],
             )
             .await
@@ -106,12 +106,12 @@ impl Db {
                 PointsSource::StabilityPool {
                     collateral_address: UtoipaAddress(Address(address)),
                 }
-            } else if let Some(address) = row
-                .try_get::<_, Option<FixedBytes<20>>>("amm_pool_address")
+            } else if let Some(pool_id) = row
+                .try_get::<_, Option<PoolId>>("amm_pool_id")
                 .map_err(ReadDbError::Deserialize)?
             {
                 PointsSource::AmmPoolLiquidity {
-                    pool_address: UtoipaAddress(Address(address)),
+                    pool_id: UtoipaPoolId(pool_id),
                 }
             } else {
                 return Err(GetPointsBreakdownError::NoSource);

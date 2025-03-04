@@ -266,7 +266,7 @@ impl Db {
                     dt.collateral_address AS debt_collateral_address,
                     st.collateral_address AS stability_pool_collateral_address,
                     at.pool_id AS amm_pool_id,
-                    at.brand AS amm_brand,
+                    at.brand AS amm_brand
                 FROM campaigns c
                     LEFT JOIN debt_targets dt ON c.id = dt.campaign_id
                         AND c.chain_id = dt.chain_id
