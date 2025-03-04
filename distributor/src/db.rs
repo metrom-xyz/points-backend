@@ -83,6 +83,7 @@ impl Db {
         struct StoreAmmPoolTargetsParams {
             chain_ids: Vec<i32>,
             campaign_ids: Vec<i32>,
+            brands: Vec<String>,
             pool_ids: Vec<PoolId>,
         }
 
@@ -116,6 +117,7 @@ impl Db {
             amm_pool_targets: StoreAmmPoolTargetsParams {
                 chain_ids: vec![],
                 campaign_ids: vec![],
+                brands: vec![],
                 pool_ids: vec![],
             },
         };
@@ -236,6 +238,7 @@ impl Db {
                 &[
                     &params.amm_pool_targets.chain_ids,
                     &params.amm_pool_targets.campaign_ids,
+                    &params.amm_pool_targets.brands,
                     &params.amm_pool_targets.pool_ids,
                 ],
             )
