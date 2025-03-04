@@ -159,6 +159,7 @@ impl Db {
                 CampaignTarget::AmmPoolLiquidity(target) => {
                     params.amm_pool_targets.chain_ids.push(chain_id);
                     params.amm_pool_targets.campaign_ids.push(campaign.id);
+                    params.amm_pool_targets.brands.push(target.brand);
                     params.amm_pool_targets.pool_ids.push(target.pool_id);
                 }
             }
