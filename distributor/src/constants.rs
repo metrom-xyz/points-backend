@@ -8,6 +8,8 @@ pub static DEFAULT_BLACKLISTED_ADDRESSES: [Address; 2] = [
     address!("0000000000000000000000000000000000000000"),
     address!("000000000000000000000000000000000000dead"),
 ];
+pub static MIN_POINTS_DISTRIBUTION: f64 = 0.01;
+pub static POINTS_SCALE: f64 = 100.0; // expect 2 decimal places for points
 
 // microservice related (timeouts, rps etc)
 

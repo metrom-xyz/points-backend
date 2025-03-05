@@ -7,11 +7,12 @@ use alloy::primitives::{Address, Bytes};
 use chrono::NaiveDateTime;
 
 use crate::{
-    constants::DEFAULT_BLACKLISTED_ADDRESSES,
+    constants::{DEFAULT_BLACKLISTED_ADDRESSES, MIN_POINTS_DISTRIBUTION},
     types::{
         campaign::Campaign,
         positions::{AmmPool, AmmPoolPosition, BasePosition, BasePositionExt},
     },
+    utils::scale_points,
 };
 
 pub struct Distributor<'a, E, P: BasePositionExt<E>> {
@@ -46,7 +47,9 @@ impl<E, P: BasePositionExt<E>> Distributor<'_, E, P> {
                     Duration::from_secs(self.campaign.interval_seconds as u64);
             }
 
-            if accrued_points == 0.0 {
+            accrued_points = scale_points(accrued_points);
+
+            if accrued_points < MIN_POINTS_DISTRIBUTION {
                 continue;
             }
 

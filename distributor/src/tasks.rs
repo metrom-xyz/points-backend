@@ -104,8 +104,8 @@ pub async fn update_campaigns_in_chain_for_brand(
 pub enum UpdateCampaignError {
     #[error("Could not activate campaign with id {0}")]
     ActivateCampaign(FetchBlockAtError),
-    #[error("Could not process debt campaign")]
-    ProcessDebtCampaign(#[source] ProcessBaseCampaignError),
+    #[error("Could not process base campaign")]
+    ProcessBaseCampaign(#[source] ProcessBaseCampaignError),
     #[error("Could not process AMM pool liquidity campaign")]
     ProcessAmmPoolLiquidityCampaign(#[source] ProcessAmmPoolLiquidityCampaignError),
     #[error("Could not update the campaign in the database")]
@@ -133,30 +133,21 @@ async fn update_campaign(
     let from = campaign.updated_at.unwrap();
     let to = to.min(campaign.to);
 
-    let (amm_pool, updated_debt_positions, updated_amm_pool_positions, distributions) =
+    let (amm_pool, updated_base_positions, updated_amm_pool_positions, distributions) =
         match campaign.target {
-            CampaignTarget::Debt(ref target) => process_base_campaign(
-                db.clone(),
-                liquity_v2_subgraph_client.clone(),
-                &campaign,
-                activation_block,
-                from,
-                to,
-                target,
-            )
-            .await
-            .map_err(UpdateCampaignError::ProcessDebtCampaign)?,
-            CampaignTarget::StabilityPool(ref target) => process_base_campaign(
-                db.clone(),
-                liquity_v2_subgraph_client.clone(),
-                &campaign,
-                activation_block,
-                from,
-                to,
-                target,
-            )
-            .await
-            .map_err(UpdateCampaignError::ProcessDebtCampaign)?,
+            CampaignTarget::Debt(ref target) | CampaignTarget::StabilityPool(ref target) => {
+                process_base_campaign(
+                    db.clone(),
+                    liquity_v2_subgraph_client.clone(),
+                    &campaign,
+                    activation_block,
+                    from,
+                    to,
+                    target,
+                )
+                .await
+                .map_err(UpdateCampaignError::ProcessBaseCampaign)?
+            }
             CampaignTarget::AmmPoolLiquidity(ref target) => process_amm_pool_liquidity_campaign(
                 db.clone(),
                 amms_registry.clone(),
@@ -175,7 +166,7 @@ async fn update_campaign(
 
     db.save_processed_campaign(
         campaign,
-        updated_debt_positions,
+        updated_base_positions,
         updated_amm_pool_positions,
         amm_pool,
         distributions,

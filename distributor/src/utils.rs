@@ -6,7 +6,10 @@ use alloy::primitives::{
 };
 use thiserror::Error;
 
-use crate::types::positions::{AmmPool, AmmPoolPosition};
+use crate::{
+    constants::POINTS_SCALE,
+    types::positions::{AmmPool, AmmPoolPosition},
+};
 
 pub fn sqrt_price_at_tick(tick: i32) -> U256 {
     let sqrt_price = 1.0001f64.powf(tick as f64 / 2.0);
@@ -81,4 +84,8 @@ pub fn amm_pool_position_weight(
     };
 
     Ok(token0_tvl + token1_tvl)
+}
+
+pub fn scale_points(amount: f64) -> f64 {
+    (amount * POINTS_SCALE).round() / POINTS_SCALE
 }
