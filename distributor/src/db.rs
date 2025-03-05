@@ -357,7 +357,7 @@ impl Db {
                     last_accrued_at,
                     weight,
                     minimum_weight
-                FROM debt_positions
+                FROM base_positions
                 WHERE chain_id = $1
                     AND campaign_id = $2",
                 &[(&chain_id, Type::INT4), (&campaign_id, Type::INT4)],
