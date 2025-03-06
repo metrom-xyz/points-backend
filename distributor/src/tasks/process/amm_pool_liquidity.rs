@@ -4,15 +4,14 @@ use std::{
 };
 
 use alloy::primitives::{Address, BigIntConversionError, I256, U256};
-use chrono::{NaiveDateTime, Utc};
-use metrom_commons::types::LightBlock;
+use chrono::NaiveDateTime;
+use metrom_commons::types::{amm::Amm, LightBlock};
 use thiserror::Error;
 
 use crate::{
     amms_registry::{AmmsRegistry, AmmsRegistryError},
     db::ReadDbError,
     distributor::AmmPoolPositionsDistributor,
-    subgraphs::amm::{FetchAmmPoolPositionsAtBlockError, FetchAmmPoolUpdatesInRangeError},
     types::{
         campaign::{Campaign, PoolId},
         positions::{AmmPool, AmmPoolPosition, BasePosition},
@@ -29,13 +28,13 @@ pub enum ProcessAmmPoolLiquidityCampaignError {
     #[error("Could not get AMM subgraph client from registry")]
     UnsupportedDex(#[source] AmmsRegistryError),
     #[error("Could not fetch initial AMM pool state and positions for campaign with id {0}")]
-    FetchInitialPoolAndPositions(#[source] FetchAmmPoolPositionsAtBlockError),
+    FetchInitialPoolAndPositions(#[source] Box<dyn std::error::Error + Sync + Send>),
     #[error("Could not fetch AMM pool state and positions for campaign with id {0}")]
     GetPoolAndPositions(#[source] ReadDbError),
     #[error("Could not get weight for position with id {0}")]
     GetWeight(#[source] HumanizeAmountError),
     #[error("Could not fetch and process the campaign's debt updates")]
-    FetchUpdatesInRange(#[source] FetchAmmPoolUpdatesInRangeError),
+    FetchUpdatesInRange(#[source] Box<dyn std::error::Error + Sync + Send>),
     #[error("Invalid delta {0}")]
     InvalidDelta(I256, #[source] BigIntConversionError),
     #[error("Tried to burn from non existing position")]
@@ -52,7 +51,8 @@ pub async fn process_amm_pool_liquidity_campaign(
     activation_block: Option<LightBlock>,
     from: NaiveDateTime,
     to: NaiveDateTime,
-    brand: &String,
+    amm: Amm,
+    dex: &String,
     pool_id: PoolId,
 ) -> Result<
     (
@@ -64,7 +64,7 @@ pub async fn process_amm_pool_liquidity_campaign(
     ProcessAmmPoolLiquidityCampaignError,
 > {
     let amm_subgraph_client = amms_registry
-        .try_get(brand)
+        .try_get(dex, amm)
         .map_err(ProcessAmmPoolLiquidityCampaignError::UnsupportedDex)?;
 
     let (amm_pool, positions) = if let Some(activation_block) = activation_block {
@@ -178,7 +178,7 @@ mod test {
     use crate::types::campaign::{AmmPoolTarget, CampaignTarget};
 
     #[cfg_attr(test, mockall_double::double)]
-    use crate::subgraphs::amm::AmmSubgraphClient;
+    use crate::subgraphs::amms::AmmSubgraphClient;
 
     macro_rules! test_scenario {
         ({
@@ -257,8 +257,9 @@ mod test {
                 .return_once(move |_, _, _| Ok(vec![$($update),*]));
 
             let mut amms_registry = AmmsRegistry::default();
-            let brand: String = "foo".into();
-            amms_registry.add(brand.clone(), amm_subgraph_client);
+            let dex: String = "foo".into();
+            let amm = Amm::Croc;
+            amms_registry.add(dex.clone(), amm, Box::new(amm_subgraph_client));
 
             let (_, _, _, mut distributions) = process_amm_pool_liquidity_campaign(
                 Arc::new(db),
@@ -266,17 +267,19 @@ mod test {
                 &Campaign {
                     chain_id,
                     id: campaign_id,
+                    brand: "foo".into(),
                     from,
                     to,
                     updated_at: Some(chrono::DateTime::from_timestamp(0, 0).unwrap().naive_utc()),
-                    target: CampaignTarget::AmmPoolLiquidity(AmmPoolTarget { brand: brand.clone(), pool_id }),
+                    target: CampaignTarget::AmmPoolLiquidity(AmmPoolTarget { dex: dex.clone(), amm, pool_id }),
                     interval_seconds: $campaign_interval_seconds,
                     multiplier: $campaign_multiplier,
                 },
                 None,
                 from,
                 to,
-                &brand,
+                amm,
+                &dex,
                 pool_id
             )
             .await

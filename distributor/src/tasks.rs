@@ -1,6 +1,6 @@
 mod process;
 
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use chrono::NaiveDateTime;
 use metrom_commons::types::LightBlock;
@@ -28,9 +28,8 @@ pub struct UpdateCampaignsParams {
     pub db: Arc<Db>,
     pub chain_id: i32,
     pub reorg_offset: i32,
-    pub brand: String,
     pub blocks_subgraph_client: Arc<BlocksSubgraphClient>,
-    pub liquity_v2_subgraph_client: Arc<LiquityV2SubgraphClient>,
+    pub liquity_v2s_registry: Arc<HashMap<String, LiquityV2SubgraphClient>>,
     pub amms_registry: Arc<AmmsRegistry>,
 }
 
@@ -54,11 +53,7 @@ pub async fn update_campaigns_in_chain_for_brand(
 
     let processable_campaigns = params
         .db
-        .get_processable_campaigns(
-            params.chain_id,
-            params.brand.clone(),
-            &latest_valid_block.timestamp,
-        )
+        .get_processable_campaigns(params.chain_id, &latest_valid_block.timestamp)
         .await
         .map_err(UpdateCampaignsError::GetProcessable)?;
 
@@ -75,7 +70,7 @@ pub async fn update_campaigns_in_chain_for_brand(
         join_set.spawn(update_campaign(
             params.db.clone(),
             params.blocks_subgraph_client.clone(),
-            params.liquity_v2_subgraph_client.clone(),
+            params.liquity_v2s_registry.clone(),
             params.amms_registry.clone(),
             latest_valid_block.timestamp,
             campaign,
@@ -115,7 +110,7 @@ pub enum UpdateCampaignError {
 async fn update_campaign(
     db: Arc<Db>,
     blocks_subgraph_client: Arc<BlocksSubgraphClient>,
-    liquity_v2_subgraph_client: Arc<LiquityV2SubgraphClient>,
+    liquity_v2s_registry: Arc<HashMap<String, LiquityV2SubgraphClient>>,
     amms_registry: Arc<AmmsRegistry>,
     to: NaiveDateTime,
     mut campaign: Campaign,
@@ -138,7 +133,7 @@ async fn update_campaign(
             CampaignTarget::Debt(ref target) | CampaignTarget::StabilityPool(ref target) => {
                 process_base_campaign(
                     db.clone(),
-                    liquity_v2_subgraph_client.clone(),
+                    liquity_v2s_registry.clone(),
                     &campaign,
                     activation_block,
                     from,
@@ -155,7 +150,8 @@ async fn update_campaign(
                 activation_block,
                 from,
                 to,
-                &target.brand,
+                target.amm,
+                &target.dex,
                 target.pool_id,
             )
             .await

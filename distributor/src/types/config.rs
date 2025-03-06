@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use metrom_commons::types::amm::Amm;
 use serde::Deserialize;
 
 use super::campaign::CampaignTarget;
@@ -11,13 +12,16 @@ pub struct DbConfig {
 }
 
 #[derive(Deserialize)]
-pub struct LiquityV2SubgraphsConfig {
-    pub liquity_v2: String,
+pub struct SubgraphUrlsConfig {
+    pub blocks: String,
+    pub liquity_v2s: HashMap<String, String>,
+    pub dexes: HashMap<String, HashMap<Amm, String>>,
 }
 
 #[derive(Deserialize)]
 pub struct CampaignConfig {
     pub id: i32,
+    pub brand: String,
     pub from: i64,
     pub to: i64,
     pub target: CampaignTarget,
@@ -26,16 +30,9 @@ pub struct CampaignConfig {
 }
 
 #[derive(Deserialize)]
-pub struct BrandConfig {
-    pub subgraphs: LiquityV2SubgraphsConfig,
-    pub campaigns: Vec<CampaignConfig>,
-}
-
-#[derive(Deserialize)]
 pub struct ChainConfig {
-    pub blocks_subgraph_url: String,
-    pub dex_subgraph_urls: HashMap<String, String>,
-    pub brands: HashMap<String, BrandConfig>,
+    pub subgraph_urls: SubgraphUrlsConfig,
+    pub campaigns: Vec<CampaignConfig>,
 }
 
 #[derive(Deserialize)]

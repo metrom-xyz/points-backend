@@ -1,6 +1,6 @@
 use alloy::primitives::Bytes;
 
-pub mod amm;
+pub mod amms;
 pub mod blocks;
 pub mod liquity_v2;
 

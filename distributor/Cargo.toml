@@ -6,11 +6,12 @@ rust-version.workspace = true
 
 [dependencies]
 alloy = { version = "0.11.1", features = ["postgres", "getrandom"] }
+async-trait = "0.1.85"
 chrono = "0.4.39"
 cynic = "3.9.1"
 deadpool-postgres = "0.14.1"
 futures = "0.3.31"
-metrom-commons = "1.0.0"
+metrom-commons = "1.2.0"
 reqwest = { version = "0.12.12", features = ["json"] }
 ruint = "1.12.4"
 serde = { version = "1.0.217", features = ["derive"] }

@@ -2,14 +2,14 @@ use std::{collections::HashMap, fmt::Debug};
 
 use alloy::primitives::{Address, FixedBytes, U256};
 use chrono::{DateTime, NaiveDateTime};
-use metrom_commons::db::DbConnectError;
+use metrom_commons::{db::DbConnectError, types::amm::Amm};
 use thiserror::Error;
 use tokio_postgres::types::Type;
 
 use crate::{
     constants::DB_MAX_RECORDS_CHUNK_SIZE,
     types::{
-        campaign::{AmmPoolTarget, Campaign, CampaignTarget, CollateralTarget, PoolId},
+        campaign::{AmmPoolTarget, Campaign, CampaignTarget, LiquityCollateralTarget, PoolId},
         config::CampaignConfig,
         positions::{AmmPool, AmmPoolPosition, BasePosition},
     },
@@ -61,7 +61,6 @@ impl Db {
     pub async fn store_campaigns(
         &self,
         chain_id: i32,
-        brand: String,
         campaigns: Vec<CampaignConfig>,
     ) -> Result<u64, WriteDbError> {
         struct StoreCampaignsParams {
@@ -83,7 +82,8 @@ impl Db {
         struct StoreAmmPoolTargetsParams {
             chain_ids: Vec<i32>,
             campaign_ids: Vec<i32>,
-            brands: Vec<String>,
+            amms: Vec<Amm>,
+            dexes: Vec<String>,
             pool_ids: Vec<PoolId>,
         }
 
@@ -117,14 +117,15 @@ impl Db {
             amm_pool_targets: StoreAmmPoolTargetsParams {
                 chain_ids: vec![],
                 campaign_ids: vec![],
-                brands: vec![],
+                amms: vec![],
+                dexes: vec![],
                 pool_ids: vec![],
             },
         };
 
         for campaign in campaigns.into_iter() {
             params.campaigns.chain_ids.push(chain_id);
-            params.campaigns.brands.push(brand.clone());
+            params.campaigns.brands.push(campaign.brand);
             params.campaigns.ids.push(campaign.id);
             params.campaigns.froms.push(
                 DateTime::from_timestamp(campaign.from, 0)
@@ -159,7 +160,8 @@ impl Db {
                 CampaignTarget::AmmPoolLiquidity(target) => {
                     params.amm_pool_targets.chain_ids.push(chain_id);
                     params.amm_pool_targets.campaign_ids.push(campaign.id);
-                    params.amm_pool_targets.brands.push(target.brand);
+                    params.amm_pool_targets.amms.push(target.amm);
+                    params.amm_pool_targets.dexes.push(target.dex);
                     params.amm_pool_targets.pool_ids.push(target.pool_id);
                 }
             }
@@ -231,15 +233,16 @@ impl Db {
             .await
             .map_err(WriteDbError::Connect)?
             .execute(
-                "INSERT INTO amm_pool_targets(chain_id, campaign_id, brand, pool_id)
-                SELECT chain_id, id, brand, pool_id
-                FROM UNNEST($1::INTEGER[], $2::INTEGER[], $3::VARCHAR[], $4::BYTEA[])
-                AS t(chain_id, id, brand, pool_id)
+                "INSERT INTO amm_pool_targets(chain_id, campaign_id, amm, dex, pool_id)
+                SELECT chain_id, id, amm, dex, pool_id
+                FROM UNNEST($1::INTEGER[], $2::INTEGER[], $3::VARCHAR[], $4::VARCHAR[], $5::BYTEA[])
+                AS t(chain_id, id, amm, dex, pool_id)
                 ON CONFLICT (chain_id, campaign_id) DO NOTHING",
                 &[
                     &params.amm_pool_targets.chain_ids,
                     &params.amm_pool_targets.campaign_ids,
-                    &params.amm_pool_targets.brands,
+                    &params.amm_pool_targets.amms,
+                    &params.amm_pool_targets.dexes,
                     &params.amm_pool_targets.pool_ids,
                 ],
             )
@@ -252,7 +255,6 @@ impl Db {
     pub async fn get_processable_campaigns(
         &self,
         chain_id: i32,
-        brand: String,
         update_time: &NaiveDateTime,
     ) -> Result<Vec<Campaign>, GetProcessableCampaignError> {
         let rows = self
@@ -264,6 +266,7 @@ impl Db {
                 "SELECT 
                     c.chain_id,
                     c.id,
+                    c.brand,
                     c.from,
                     c.to,
                     c.updated_at,
@@ -271,8 +274,9 @@ impl Db {
                     c.multiplier,
                     dt.collateral_address AS debt_collateral_address,
                     st.collateral_address AS stability_pool_collateral_address,
-                    at.pool_id AS amm_pool_id,
-                    at.brand AS amm_brand
+                    at.pool_id AS amm_target_pool_id,
+                    at.amm AS amm_target_amm,
+                    at.dex AS amm_target_dex
                 FROM campaigns c
                     LEFT JOIN debt_targets dt ON c.id = dt.campaign_id
                         AND c.chain_id = dt.chain_id
@@ -281,14 +285,9 @@ impl Db {
                     LEFT JOIN amm_pool_targets at ON c.id = at.campaign_id
                         AND c.chain_id = at.chain_id
                 WHERE c.chain_id = $1
-                    AND c.brand = $2
-                    AND c.from <= $3
+                    AND c.from <= $2
                     AND (c.updated_at IS NULL OR c.updated_at < c.to)",
-                &[
-                    (&chain_id, Type::INT4),
-                    (&brand, Type::VARCHAR),
-                    (&update_time, Type::TIMESTAMP),
-                ],
+                &[(&chain_id, Type::INT4), (&update_time, Type::TIMESTAMP)],
             )
             .await
             .map_err(ReadDbError::Fetch)?;
@@ -301,22 +300,27 @@ impl Db {
                 .try_get::<_, Option<FixedBytes<20>>>("debt_collateral_address")
                 .map_err(ReadDbError::Extract)?
             {
-                CampaignTarget::Debt(CollateralTarget {
+                CampaignTarget::Debt(LiquityCollateralTarget {
                     collateral: Address(address),
                 })
             } else if let Some(address) = row
                 .try_get::<_, Option<FixedBytes<20>>>("stability_pool_collateral_address")
                 .map_err(ReadDbError::Extract)?
             {
-                CampaignTarget::StabilityPool(CollateralTarget {
+                CampaignTarget::StabilityPool(LiquityCollateralTarget {
                     collateral: Address(address),
                 })
             } else if let Some(pool_id) = row
-                .try_get::<_, Option<PoolId>>("amm_pool_id")
+                .try_get::<_, Option<PoolId>>("amm_target_pool_id")
                 .map_err(ReadDbError::Extract)?
             {
                 CampaignTarget::AmmPoolLiquidity(AmmPoolTarget {
-                    brand: row.try_get("amm_brand").map_err(ReadDbError::Extract)?,
+                    amm: row
+                        .try_get("amm_target_amm")
+                        .map_err(ReadDbError::Extract)?,
+                    dex: row
+                        .try_get("amm_target_dex")
+                        .map_err(ReadDbError::Extract)?,
                     pool_id,
                 })
             } else {
@@ -326,6 +330,7 @@ impl Db {
             campaigns.push(Campaign {
                 chain_id: row.try_get("chain_id").map_err(ReadDbError::Extract)?,
                 id,
+                brand: row.try_get("brand").map_err(ReadDbError::Extract)?,
                 from: row.try_get("from").map_err(ReadDbError::Extract)?,
                 to: row.try_get("to").map_err(ReadDbError::Extract)?,
                 updated_at: row.try_get("updated_at").map_err(ReadDbError::Extract)?,

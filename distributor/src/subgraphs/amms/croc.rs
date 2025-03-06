@@ -14,6 +14,7 @@ use thiserror::Error;
 
 use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
+    subgraphs::SortableUpdate,
     types::{
         campaign::PoolId,
         positions::{AmmPool, AmmPoolPosition},
@@ -22,7 +23,7 @@ use crate::{
     utils::HumanizeAmountError,
 };
 
-use super::SortableUpdate;
+use super::AmmSubgraphClient;
 
 // pool information query structs
 
@@ -223,10 +224,10 @@ pub enum FetchAmmPoolUpdatesInRangeError {
     ConvertTick(#[source] BigIntConversionError),
 }
 
-pub struct AmmSubgraphClient(SubgraphClient);
+pub struct CrocSubgraphClient(SubgraphClient);
 
 #[cfg_attr(test, mockall::automock)]
-impl AmmSubgraphClient {
+impl CrocSubgraphClient {
     pub fn new<U: reqwest::IntoUrl + 'static>(url: U) -> Result<Self, SubgraphClientError> {
         Ok(Self(SubgraphClient::new(
             url,
@@ -234,13 +235,16 @@ impl AmmSubgraphClient {
             SUBGRAPH_MAX_RPS,
         )?))
     }
+}
 
-    pub async fn fetch_amm_pool_and_positions_at_block(
+#[async_trait::async_trait]
+impl AmmSubgraphClient for CrocSubgraphClient {
+    async fn fetch_amm_pool_and_positions_at_block(
         &self,
         block_number: i64,
         campaign_start_timestamp: NaiveDateTime,
         pool_id: PoolId,
-    ) -> Result<(AmmPool, Vec<AmmPoolPosition>), FetchAmmPoolPositionsAtBlockError> {
+    ) -> Result<(AmmPool, Vec<AmmPoolPosition>), Box<dyn std::error::Error + Sync + Send>> {
         let pool = pool_id.encode_hex_with_prefix();
 
         let PoolInformation {
@@ -326,14 +330,14 @@ impl AmmSubgraphClient {
         Ok((amm_pool, positions))
     }
 
-    pub async fn fetch_amm_pool_updates_in_range(
+    async fn fetch_amm_pool_updates_in_range(
         &self,
         from: NaiveDateTime,
         to: NaiveDateTime,
         pool_id: PoolId,
-    ) -> Result<Vec<AmmPoolUpdate>, FetchAmmPoolUpdatesInRangeError> {
+    ) -> Result<Vec<AmmPoolUpdate>, Box<dyn std::error::Error + Sync + Send>> {
         if to <= from {
-            return Err(FetchAmmPoolUpdatesInRangeError::InvalidRange(to, from));
+            return Err(FetchAmmPoolUpdatesInRangeError::InvalidRange(to, from).into());
         }
 
         let page_size = SUBGRAPH_PAGE_SIZE / 3;

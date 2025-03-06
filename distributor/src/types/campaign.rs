@@ -1,18 +1,14 @@
-use std::{fmt::Display};
+use std::fmt::Display;
 
 use alloy::{
     hex::ToHexExt,
     primitives::{Address, B256},
 };
 use chrono::NaiveDateTime;
+use metrom_commons::types::amm::Amm;
 use serde::Deserialize;
 use thiserror::Error;
 use tokio_postgres::types::{FromSql, ToSql};
-
-#[derive(Debug, Deserialize)]
-pub struct CollateralTarget {
-    pub collateral: Address,
-}
 
 #[derive(Debug, Deserialize, Copy, Clone)]
 #[serde(rename_all = "kebab-case")]
@@ -83,8 +79,14 @@ impl ToSql for PoolId {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct LiquityCollateralTarget {
+    pub collateral: Address,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct AmmPoolTarget {
-    pub brand: String,
+    pub amm: Amm,
+    pub dex: String,
     pub pool_id: PoolId,
 }
 
@@ -92,8 +94,8 @@ pub struct AmmPoolTarget {
 #[serde(rename_all = "kebab-case")]
 #[serde(tag = "type")]
 pub enum CampaignTarget {
-    Debt(CollateralTarget),
-    StabilityPool(CollateralTarget),
+    Debt(LiquityCollateralTarget),
+    StabilityPool(LiquityCollateralTarget),
     AmmPoolLiquidity(AmmPoolTarget),
 }
 
@@ -101,6 +103,7 @@ pub enum CampaignTarget {
 pub struct Campaign {
     pub chain_id: i32,
     pub id: i32,
+    pub brand: String,
     pub from: NaiveDateTime,
     pub to: NaiveDateTime,
     pub updated_at: Option<NaiveDateTime>,

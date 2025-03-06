@@ -13,7 +13,7 @@ use crate::{
     distributor::BasePositionsDistributor,
     subgraphs::liquity_v2::LiquityV2SubgraphClientError,
     types::{
-        campaign::{Campaign, CampaignTarget, CollateralTarget},
+        campaign::{Campaign, CampaignTarget, LiquityCollateralTarget},
         positions::{AmmPool, AmmPoolPosition, BasePosition},
         updates::DebtUpdatePayload,
     },
@@ -24,6 +24,8 @@ use crate::{db::Db, subgraphs::liquity_v2::LiquityV2SubgraphClient};
 
 #[derive(Error, Debug)]
 pub enum ProcessBaseCampaignError {
+    #[error("Could not find subgraph client for brand {0} for campaign with id {1}")]
+    InvalidBrand(String, i32),
     #[error("Could not fetch initial positions for campaign with id {0}")]
     FetchInitialPositions(LiquityV2SubgraphClientError),
     #[error("Could not fetch positions for campaign with id {0}")]
@@ -36,12 +38,12 @@ pub enum ProcessBaseCampaignError {
 
 pub async fn process_base_campaign(
     db: Arc<Db>,
-    liquity_v2_subgraph_client: Arc<LiquityV2SubgraphClient>,
+    liquity_v2_registry: Arc<HashMap<String, LiquityV2SubgraphClient>>,
     campaign: &Campaign,
     activation_block: Option<LightBlock>,
     from: NaiveDateTime,
     to: NaiveDateTime,
-    target: &CollateralTarget,
+    target: &LiquityCollateralTarget,
 ) -> Result<
     (
         Option<AmmPool>,
@@ -51,9 +53,17 @@ pub async fn process_base_campaign(
     ),
     ProcessBaseCampaignError,
 > {
+    let subgraph_client =
+        liquity_v2_registry
+            .get(&campaign.brand)
+            .ok_or(ProcessBaseCampaignError::InvalidBrand(
+                campaign.brand.clone(),
+                campaign.id,
+            ))?;
+
     let positions = if let Some(activation_block) = activation_block {
         if let CampaignTarget::Debt(_) = campaign.target {
-            liquity_v2_subgraph_client
+            subgraph_client
                 .fetch_debt_positions_at_block(
                     activation_block.number,
                     campaign.from,
@@ -62,7 +72,7 @@ pub async fn process_base_campaign(
                 .await
                 .map_err(ProcessBaseCampaignError::FetchInitialPositions)?
         } else {
-            liquity_v2_subgraph_client
+            subgraph_client
                 .fetch_stability_pool_positions_at_block(
                     activation_block.number,
                     campaign.from,
@@ -81,7 +91,7 @@ pub async fn process_base_campaign(
 
     if let CampaignTarget::Debt(_) = campaign.target {
         fetch_and_process_debt_updates(
-            liquity_v2_subgraph_client,
+            subgraph_client,
             from,
             to,
             target.collateral,
@@ -91,7 +101,7 @@ pub async fn process_base_campaign(
         .map_err(ProcessBaseCampaignError::FetchAndProcessDebtUpdates)?;
     } else {
         fetch_and_process_stability_pool_updates(
-            liquity_v2_subgraph_client,
+            subgraph_client,
             from,
             to,
             target.collateral,
@@ -117,7 +127,7 @@ pub enum FetchAndProcessDebtUpdates {
 }
 
 async fn fetch_and_process_debt_updates(
-    liquity_v2_subgraph_client: Arc<LiquityV2SubgraphClient>,
+    liquity_v2_subgraph_client: &LiquityV2SubgraphClient,
     from: NaiveDateTime,
     to: NaiveDateTime,
     collateral: Address,
@@ -190,7 +200,7 @@ pub enum FetchAndProcessStabilityPoolUpdates {
 }
 
 async fn fetch_and_process_stability_pool_updates(
-    liquity_v2_subgraph_client: Arc<LiquityV2SubgraphClient>,
+    liquity_v2_subgraph_client: &LiquityV2SubgraphClient,
     from: NaiveDateTime,
     to: NaiveDateTime,
     collateral: Address,
@@ -330,18 +340,23 @@ mod test {
                 }
             };
 
+            let brand: String = "foo".into();
+            let mut liquity_v2s_registry = HashMap::new();
+            liquity_v2s_registry.insert(brand.clone(), liquity_v2_subgraph_client);
+
             let (_, _, _, mut distributions) = process_base_campaign(
                 Arc::new(db),
-                Arc::new(liquity_v2_subgraph_client),
+                Arc::new(liquity_v2s_registry),
                 &Campaign {
                     chain_id,
                     id: campaign_id,
+                    brand,
                     from,
                     to,
                     updated_at: Some(chrono::DateTime::from_timestamp(0, 0).unwrap().naive_utc()),
                     target: match $updates {
-                        MockedUpdates::Debt(_) => CampaignTarget::Debt(CollateralTarget { collateral: $campaign_target }),
-                        MockedUpdates::StabilityPool(_) => CampaignTarget::StabilityPool(CollateralTarget { collateral: $campaign_target }),
+                        MockedUpdates::Debt(_) => CampaignTarget::Debt(LiquityCollateralTarget { collateral: $campaign_target }),
+                        MockedUpdates::StabilityPool(_) => CampaignTarget::StabilityPool(LiquityCollateralTarget { collateral: $campaign_target }),
                     },
                     interval_seconds: $campaign_interval_seconds,
                     multiplier: $campaign_multiplier,
@@ -349,7 +364,7 @@ mod test {
                 None,
                 from,
                 to,
-                &CollateralTarget { collateral: Address::ZERO /* $campaign_target */ }
+                &LiquityCollateralTarget { collateral: Address::ZERO /* $campaign_target */ }
             )
             .await
             .unwrap();

@@ -7,21 +7,19 @@ mod tasks;
 mod types;
 mod utils;
 
-use std::{process, sync::Arc};
+use std::{collections::HashMap, process, sync::Arc};
 
 use amms_registry::AmmsRegistry;
 use futures::{stream::FuturesUnordered, FutureExt, StreamExt};
-use metrom_commons::cron_scheduler::CronScheduler;
+use metrom_commons::{cron_scheduler::CronScheduler, types::amm::Amm};
+use subgraphs::amms::croc::CrocSubgraphClient;
 
 use crate::{
     subgraphs::blocks::BlocksSubgraphClient, tasks::UpdateCampaignsParams, types::config::Config,
 };
 
 #[cfg_attr(test, mockall_double::double)]
-use crate::{
-    db::Db,
-    subgraphs::{amm::AmmSubgraphClient, liquity_v2::LiquityV2SubgraphClient},
-};
+use crate::{db::Db, subgraphs::liquity_v2::LiquityV2SubgraphClient};
 
 pub async fn start() {
     metrom_commons::tracing::setup().expect("Could not setup tracing");
@@ -34,57 +32,68 @@ pub async fn start() {
 
     let mut tasks = FuturesUnordered::new();
     for (chain_id, chain_config) in config.chains {
-        let blocks_subgraph_client = BlocksSubgraphClient::new(chain_config.blocks_subgraph_url)
+        let blocks_subgraph_client = BlocksSubgraphClient::new(chain_config.subgraph_urls.blocks)
             .map(Arc::new)
             .expect("Could not build blocks subgraph client");
 
-        let mut amms_registry = AmmsRegistry::default();
-        for (brand, url) in chain_config.dex_subgraph_urls.into_iter() {
-            amms_registry.add(
+        let mut liquity_v2s_registry = HashMap::new();
+        for (brand, url) in chain_config.subgraph_urls.liquity_v2s {
+            liquity_v2s_registry.insert(
                 brand,
-                AmmSubgraphClient::new(url).expect("Could not initialize AMM subgraph"),
+                LiquityV2SubgraphClient::new(url)
+                    .expect("Could not build Liquity v2 subgraph client"),
             );
+        }
+        let liquity_v2s_registry = Arc::new(liquity_v2s_registry);
+
+        let mut amms_registry = AmmsRegistry::default();
+        for (brand, by_amm) in chain_config.subgraph_urls.dexes.into_iter() {
+            for (amm, url) in by_amm {
+                let client = match amm {
+                    Amm::Croc => Box::new(
+                        CrocSubgraphClient::new(url)
+                            .expect("Could not build subgraph client for dex"),
+                    ),
+                    Amm::ConcentratedLiquidityV3 | Amm::StableSwap => panic!("Unsupported AMM"),
+                };
+
+                amms_registry
+                    .add(brand.clone(), amm, client)
+                    .expect("Could not initialize AMM subgraph");
+            }
         }
         let amms_registry = Arc::new(amms_registry);
 
-        for (brand, brand_config) in chain_config.brands {
-            let liquity_v2_subgraph_client =
-                LiquityV2SubgraphClient::new(brand_config.subgraphs.liquity_v2)
-                    .map(Arc::new)
-                    .expect("Could not build Liquity v2 subgraph client");
+        let stored = db
+            .store_campaigns(chain_id, chain_config.campaigns)
+            .await
+            .expect("Could not store campaigns to the database");
+        tracing::info!("Stored {stored} new campaigns for chain {chain_id}");
 
-            let stored = db
-                .store_campaigns(chain_id, brand.clone(), brand_config.campaigns)
-                .await
-                .expect("Could not store campaigns to the database");
-            tracing::info!("Stored {stored} new campaigns for chain {chain_id} and brand {brand}");
-
-            tasks.push(
-                CronScheduler::start(
-                    config.update_schedule.clone(),
-                    UpdateCampaignsParams {
-                        db: db.clone(),
-                        chain_id,
-                        reorg_offset: config.reorg_offset,
-                        brand,
-                        blocks_subgraph_client: blocks_subgraph_client.clone(),
-                        liquity_v2_subgraph_client,
-                        amms_registry: amms_registry.clone()
-                    },
-                    |_, params| {
-                        async move {
-                            if let Err(err) = tasks::update_campaigns_in_chain_for_brand(params).await {
-                                tracing::error!(
-                                    "An error occurred while executing a campaigns update task: {err:?}"
-                                )
-                            }
+        tasks.push(
+            CronScheduler::start(
+                config.update_schedule.clone(),
+                UpdateCampaignsParams {
+                    db: db.clone(),
+                    chain_id,
+                    reorg_offset: config.reorg_offset,
+                    blocks_subgraph_client: blocks_subgraph_client.clone(),
+                    liquity_v2s_registry,
+                    amms_registry: amms_registry.clone(),
+                },
+                |_, params| {
+                    async move {
+                        if let Err(err) = tasks::update_campaigns_in_chain_for_brand(params).await {
+                            tracing::error!(
+                                "An error occurred while executing a campaigns update task: {err:?}"
+                            )
                         }
-                        .boxed()
-                    },
-                )
-                .expect("Could not setup cron-scheduled campaigns update task")
+                    }
+                    .boxed()
+                },
             )
-        }
+            .expect("Could not setup cron-scheduled campaigns update task"),
+        )
     }
 
     if let Some(res) = tasks.next().await {
