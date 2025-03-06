@@ -426,8 +426,8 @@ impl Db {
                         id,
                         owner,
                         last_accrued_at,
-                        usd_value,
-                        minimum_usd_value,
+                        weight,
+                        minimum_weight,
                         lower_tick,
                         upper_tick,
                         liquidity
