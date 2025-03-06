@@ -646,7 +646,7 @@ impl Db {
                         minimum_weight,
                         lower_tick,
                         upper_tick,
-                        liquidity,
+                        liquidity
                     )
                     SELECT
                         $1,

@@ -1,6 +1,6 @@
 fn main() {
-    cynic_codegen::register_schema("amm-subgraph")
-        .from_sdl_file("../subgraphs/amm.graphql")
+    cynic_codegen::register_schema("croc-subgraph")
+        .from_sdl_file("../subgraphs/amms/croc.graphql")
         .unwrap();
 
     cynic_codegen::register_schema("liquity-v2-subgraph")

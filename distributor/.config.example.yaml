@@ -10,8 +10,6 @@ chains:
       liquity_v2s:
         liquity: https://api.studio.thegraph.com/query/68570/metrom-liquity-sepolia/version/latest
       dexes:
-        ambient:
-          croc: https://api.studio.thegraph.com/query/68570/metrom-ambient-sepolia/version/latest
     campaigns:
       - id: 1
         brand: liquity
@@ -19,9 +17,17 @@ chains:
         to: 1738627200
         target:
           type: stability-pool
-          collateral: "0x2442ca14d1217b4dd503e47dfdf79b774b56ea89"
+          collateral: "0x8116d0a0e8d4f0197b428c520953f302adca0b50"
         interval_seconds: 300
         multiplier: 1
+  534352:
+    subgraph_urls:
+      blocks: https://api.studio.thegraph.com/query/68570/metrom-scroll-blocks/version/latest
+      liquity_v2s:
+      dexes:
+        ambient:
+          croc: https://api.studio.thegraph.com/query/68570/metrom-croc-scroll/version/latest
+    campaigns:
       - id: 2
         brand: liquity
         from: 1738540800
@@ -32,6 +38,6 @@ chains:
           dex: ambient
           pool_id:
             type: b256
-            value: "0x001e2e265fcb313e2be02bdef29495a0bd5496454bec5c7b2731b64d775c78cf"
+            value: "0x8d1b0660185af3fea984846dd30f1a2c011856e7f1226367105e9983aa600461"
         interval_seconds: 300
         multiplier: 2

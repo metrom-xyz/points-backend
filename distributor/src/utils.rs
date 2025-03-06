@@ -48,7 +48,7 @@ pub fn amm_pool_position_weight(
     let (token0_tvl, token1_tvl) = if amm_pool.tick < position.lower_tick {
         // Position is below the current price → holds only token0
         let numerator = position.liquidity * (upper_sqrt_price - lower_sqrt_price);
-        let denominator = lower_sqrt_price * upper_sqrt_price;
+        let denominator = (lower_sqrt_price * upper_sqrt_price) >> 96;
 
         (
             humanize_u256(numerator / denominator, amm_pool.token0_decimals as u8)?,
@@ -60,7 +60,7 @@ pub fn amm_pool_position_weight(
         (
             0.0,
             humanize_u256(
-                position.liquidity * (upper_sqrt_price - lower_sqrt_price),
+                (position.liquidity * (upper_sqrt_price - lower_sqrt_price)) >> 96,
                 amm_pool.token1_decimals as u8,
             )?,
         )
@@ -69,7 +69,7 @@ pub fn amm_pool_position_weight(
         let current_pool_sqrt_price = sqrt_price_at_tick(amm_pool.tick);
 
         let token0_numerator = position.liquidity * (upper_sqrt_price - current_pool_sqrt_price);
-        let token0_denominator = current_pool_sqrt_price * upper_sqrt_price;
+        let token0_denominator = (current_pool_sqrt_price * upper_sqrt_price) >> 96;
 
         (
             humanize_u256(
@@ -77,7 +77,7 @@ pub fn amm_pool_position_weight(
                 amm_pool.token0_decimals as u8,
             )?,
             humanize_u256(
-                position.liquidity * (current_pool_sqrt_price - lower_sqrt_price),
+                position.liquidity * (current_pool_sqrt_price - lower_sqrt_price) >> 96,
                 amm_pool.token1_decimals as u8,
             )?,
         )
@@ -88,4 +88,17 @@ pub fn amm_pool_position_weight(
 
 pub fn scale_points(amount: f64) -> f64 {
     (amount * POINTS_SCALE).round() / POINTS_SCALE
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    #[test]
+    pub fn test_sqrt_price_at_tick() {
+        assert_eq!(
+            sqrt_price_at_tick(0),
+            "79228162514264337593543950336".parse().unwrap()
+        );
+    }
 }
