@@ -1,13 +1,13 @@
 [package]
 name = "api"
-version = "1.1.1"
+version = "1.2.0"
 edition = "2021"
 rust-version.workspace = true
 
 [dependencies]
 alloy = { version = "0.9.2", features = ["postgres"] }
 deadpool-postgres = "0.14.1"
-metrom-commons = "1.0.0"
+metrom-commons = "1.2.0"
 serde = { version = "1.0.217", features = ["derive"] }
 serde_json = "1.0.138"
 thiserror = "2.0.11"
