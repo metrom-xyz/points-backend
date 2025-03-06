@@ -1672,7 +1672,7 @@ dependencies = [
 
 [[package]]
 name = "distributor"
-version = "1.6.0"
+version = "1.6.1"
 dependencies = [
  "alloy 0.11.1",
  "async-trait",
