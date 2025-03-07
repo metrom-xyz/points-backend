@@ -74,7 +74,7 @@ impl<'a> FromSql<'a> for PoolId {
         let bytes = <Vec<u8> as FromSql>::from_sql(ty, raw)?;
         match bytes.len() {
             20 => Ok(Self::Address(Address(bytes[..20].try_into().unwrap()))),
-            32 => Ok(Self::Address(Address(bytes[..32].try_into().unwrap()))),
+            32 => Ok(Self::B256(bytes[..32].try_into().unwrap())),
             length => Err(PoolIdFromSql::InvalidBytesLength(length).into()),
         }
     }
