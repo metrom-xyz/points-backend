@@ -16,14 +16,8 @@ use crate::db::Db;
 
 #[derive(OpenApi)]
 #[openapi(
-    info(
-        title = "Metrom Liquity v2 points API",
-        description = "Metrom Liquity v2 points API",
-        contact(name = "Metrom team", email = "tech@metrom.xyz",)
-    ),
-    nest(
-        (path = "/v1", api = routes::v1::ApiDoc)
-    ),
+    info(contact(name = "Metrom team", email = "tech@metrom.xyz")),
+    nest((path = "/api/v1", api = routes::v1::ApiDoc)),
 )]
 struct ApiDoc;
 
@@ -38,9 +32,12 @@ pub async fn start() {
 
     let swagger_ui_config = Arc::new(SwaggerUiConfig::from("/api-doc.json"));
 
+    let mut api_doc = ApiDoc::openapi();
+    api_doc.info.title = format!("Metrom {} points API", config.brand.clone());
+
     let get_swagger_json = warp::path("api-doc.json")
         .and(warp::get())
-        .map(|| warp::reply::json(&ApiDoc::openapi()));
+        .map(move || warp::reply::json(&api_doc));
 
     let get_swagger_ui = warp::path("swagger-ui")
         .and(warp::get())
@@ -59,7 +56,9 @@ pub async fn start() {
         .clone()
         .and(warp::path!("points" / Address))
         .and_then(routes::v1::points::get_points)
-        .with(trace_route_success("/v1/{chainId}/{brand}/points/{user}"));
+        .with(trace_route_success(
+            "/api/v1/{chainId}/{brand}/points/{user}",
+        ));
 
     let cors = warp::cors()
         .allow_any_origin()
