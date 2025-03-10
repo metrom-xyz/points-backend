@@ -33,7 +33,7 @@ pub async fn start() {
     let swagger_ui_config = Arc::new(SwaggerUiConfig::from("/api-doc.json"));
 
     let mut api_doc = ApiDoc::openapi();
-    api_doc.info.title = format!("Metrom {} points API", config.brand.clone());
+    api_doc.info.title = format!("Metrom {} points API", config.brand.name.clone());
 
     let get_swagger_json = warp::path("api-doc.json")
         .and(warp::get())
@@ -48,7 +48,7 @@ pub async fn start() {
 
     let global_filter = warp::any()
         .map(move || db.clone())
-        .and(warp::any().map(move || config.brand.clone()));
+        .and(warp::any().map(move || config.brand.slug.clone()));
 
     let v1_filter = global_filter.and(warp::get()).and(warp::path("v1"));
 

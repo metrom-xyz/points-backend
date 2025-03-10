@@ -18,11 +18,17 @@ pub struct DbConfig {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct BrandConfig {
+    pub name: String,
+    pub slug: String,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct Config {
     pub db: DbConfig,
     pub host: IpAddr,
     pub port: u16,
-    pub brand: String,
+    pub brand: BrandConfig,
 }
 
 #[derive(Serialize, Deserialize, PartialEq, Eq, Hash)]
