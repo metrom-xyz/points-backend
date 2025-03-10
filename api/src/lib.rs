@@ -49,13 +49,15 @@ pub async fn start() {
         .and(warp::any().map(move || swagger_ui_config.clone()))
         .and_then(routes::documentation::serve_swagger_ui);
 
-    let global_filter = warp::any().map(move || db.clone());
+    let global_filter = warp::any()
+        .map(move || db.clone())
+        .and(warp::any().map(move || config.brand.clone()));
 
     let v1_filter = global_filter.and(warp::get()).and(warp::path("v1"));
 
     let get_points = v1_filter
         .clone()
-        .and(warp::path!(i32 / String / "points" / Address))
+        .and(warp::path!("points" / Address))
         .and_then(routes::v1::points::get_points)
         .with(trace_route_success("/v1/{chainId}/{brand}/points/{user}"));
 

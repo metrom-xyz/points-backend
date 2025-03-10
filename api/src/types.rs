@@ -22,6 +22,7 @@ pub struct Config {
     pub db: DbConfig,
     pub host: IpAddr,
     pub port: u16,
+    pub brand: String,
 }
 
 #[derive(Serialize, Deserialize, PartialEq, Eq, Hash)]

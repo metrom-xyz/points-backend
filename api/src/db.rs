@@ -59,7 +59,6 @@ impl Db {
 
     pub async fn get_points_breakdown(
         &self,
-        chain_id: i32,
         brand: String,
         user: Address,
     ) -> Result<Vec<PointsBreakdown>, GetPointsBreakdownError> {
@@ -78,14 +77,12 @@ impl Db {
                     LEFT JOIN debt_targets dt ON c.chain_id = dt.chain_id AND c.id = dt.campaign_id
                     LEFT JOIN stability_pool_targets st ON c.chain_id = st.chain_id AND c.id = st.campaign_id
                     LEFT JOIN amm_pool_targets at ON c.chain_id = at.chain_id AND c.id = at.campaign_id
-                WHERE c.chain_id = $1
-                    AND c.brand = $2
-                    AND d.account = $3
+                WHERE c.brand = $1 AND d.account = $2
                 GROUP BY
                     dt.collateral_address,
                     st.collateral_address,
                     at.pool_id",
-                &[(&chain_id, Type::INT4), (&brand, Type::VARCHAR), (&user.0, Type::BYTEA)],
+                &[(&brand, Type::VARCHAR), (&user.0, Type::BYTEA)],
             )
             .await
             .map_err(ReadDbError::Fetch)?;

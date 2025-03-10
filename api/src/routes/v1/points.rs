@@ -19,28 +19,25 @@ pub struct Response {
 
 /// Gets a points breakdown.
 ///
-/// Gets a points breakdown for a user on a chain and a brand.
+/// Gets a points breakdown for a user.
 #[utoipa::path(
     get,
-    path = "/{chainId}/{brand}/points/{user}",
+    path = "/points/{user}",
     tag = "Points",
     params(
-        ("chainId" = i32, Path, description = "The targeted chain id."),
-        ("brand" = String, Path, description = "The targeted Liquity v2 brand."),
         ("user" = String, Path, description = "The address of the user for which to fetch the points amount."),
     ),
     responses(
-        (status = 200, description = "The amount of points the user has accrued.", body = Response)
+        (status = 200, description = "The amount of points the user has accrued alonng with a sources breakdown.", body = Response)
     )
 )]
 pub async fn get_points(
     db: Arc<Db>,
-    chain_id: i32,
     brand: String,
     user: Address,
 ) -> Result<impl Reply, Rejection> {
     let breakdown = db
-        .get_points_breakdown(chain_id, brand, user)
+        .get_points_breakdown(brand, user)
         .await
         .map_err(|err| warp::reject::custom(ApiError::GetPoints(err)))?;
 
