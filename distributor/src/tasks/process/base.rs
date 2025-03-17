@@ -13,8 +13,8 @@ use crate::{
     distributor::BasePositionsDistributor,
     subgraphs::liquity_v2::LiquityV2SubgraphClientError,
     types::{
-        campaign::{Campaign, CampaignTarget, LiquityCollateralTarget},
-        positions::{AmmPool, AmmPoolPosition, BasePosition},
+        campaign::{Campaign, CampaignTarget, LiquityCollateralTarget, ProcessedCampaign},
+        positions::BasePosition,
         updates::DebtUpdatePayload,
     },
 };
@@ -44,15 +44,7 @@ pub async fn process_base_campaign(
     from: NaiveDateTime,
     to: NaiveDateTime,
     target: &LiquityCollateralTarget,
-) -> Result<
-    (
-        Option<AmmPool>,
-        Vec<BasePosition>,
-        Vec<AmmPoolPosition>,
-        HashMap<Address, f64>,
-    ),
-    ProcessBaseCampaignError,
-> {
+) -> Result<ProcessedCampaign, ProcessBaseCampaignError> {
     let subgraph_client =
         liquity_v2_registry
             .get(&campaign.brand)
@@ -87,7 +79,7 @@ pub async fn process_base_campaign(
             .map_err(ProcessBaseCampaignError::GetPositions)?
     };
 
-    let mut distributor = BasePositionsDistributor::from_base_positions(campaign, positions);
+    let mut distributor = BasePositionsDistributor::from_base_positions(campaign, positions, false);
 
     if let CampaignTarget::Debt(_) = campaign.target {
         fetch_and_process_debt_updates(
@@ -113,7 +105,14 @@ pub async fn process_base_campaign(
 
     let (_, updated_debt_positions, distributions) = distributor.finalize(to);
 
-    Ok((None, updated_debt_positions, vec![], distributions))
+    Ok(ProcessedCampaign {
+        concentrated_liquidity_amm_pool: None,
+        full_range_liquidity_amm_pool: None,
+        base_positions: updated_debt_positions,
+        concentrated_liquidity_amm_pool_positions: vec![],
+        full_range_liquidity_amm_pool_positions: vec![],
+        point_distributions: distributions,
+    })
 }
 
 #[derive(Error, Debug)]
@@ -344,7 +343,7 @@ mod test {
             let mut liquity_v2s_registry = HashMap::new();
             liquity_v2s_registry.insert(brand.clone(), liquity_v2_subgraph_client);
 
-            let (_, _, _, mut distributions) = process_base_campaign(
+            let mut processed = process_base_campaign(
                 Arc::new(db),
                 Arc::new(liquity_v2s_registry),
                 &Campaign {
@@ -373,10 +372,10 @@ mod test {
                 vec![$(($distribution_account_assertion, $distribution_amount_assertion)),*];
 
             if expected_distributions.is_empty() {
-                assert!(distributions.is_empty());
+                assert!(processed.point_distributions.is_empty());
             } else {
                 for (account, amount) in expected_distributions.into_iter() {
-                    assert_eq!(distributions.remove(&account).unwrap(), amount);
+                    assert_eq!(processed.point_distributions.remove(&account).unwrap(), amount);
                 }
             }
 

@@ -2773,9 +2773,9 @@ checksum = "78ca9ab1a0babb1e7d5695e3530886289c18cf2f87ec19a575a0abdce112e3a3"
 
 [[package]]
 name = "metrom-commons"
-version = "1.2.0"
+version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "52f6837d18668e602f534e2c79b454b22eaa37269246e0b7f5191b6b517cae25"
+checksum = "3c6e474d516296b26ce94c133d29fbda23ff5e6992087f938a99cd2f4868aca6"
 dependencies = [
  "alloy 0.11.1",
  "backoff",

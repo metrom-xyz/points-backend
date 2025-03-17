@@ -4,11 +4,15 @@ use alloy::primitives::{
     utils::{format_units, UnitsError},
     I256, U256,
 };
+use ruint::FromUintError;
 use thiserror::Error;
 
 use crate::{
-    constants::POINTS_SCALE,
-    types::positions::{AmmPool, AmmPoolPosition},
+    constants::{BIPS_SCALE, POINTS_SCALE},
+    types::positions::{
+        ConcentratedLiquidityAmmPool, ConcentratedLiquidityAmmPoolPosition,
+        FullRangeLiquidityAmmPool, FullRangeLiquidityAmmPoolPosition,
+    },
 };
 
 pub fn sqrt_price_at_tick(tick: i32) -> U256 {
@@ -38,9 +42,10 @@ macro_rules! impl_humanize_amount {
 impl_humanize_amount!(humanize_u256, U256);
 impl_humanize_amount!(humanize_i256, I256);
 
-pub fn amm_pool_position_weight(
-    position: &AmmPoolPosition,
-    amm_pool: &AmmPool,
+// TODO: here we assume all the tokens in the pool to be priced at 1 USD, try to address this if necessary
+pub fn concentrated_amm_pool_position_weight(
+    position: &ConcentratedLiquidityAmmPoolPosition,
+    amm_pool: &ConcentratedLiquidityAmmPool,
 ) -> Result<f64, HumanizeAmountError> {
     let lower_sqrt_price = sqrt_price_at_tick(position.lower_tick);
     let upper_sqrt_price = sqrt_price_at_tick(position.upper_tick);
@@ -77,13 +82,28 @@ pub fn amm_pool_position_weight(
                 amm_pool.token0_decimals as u8,
             )?,
             humanize_u256(
-                position.liquidity * (current_pool_sqrt_price - lower_sqrt_price) >> 96,
+                (position.liquidity * (current_pool_sqrt_price - lower_sqrt_price)) >> 96,
                 amm_pool.token1_decimals as u8,
             )?,
         )
     };
 
     Ok(token0_tvl + token1_tvl)
+}
+
+// TODO: here we assume all the tokens in the pool to be priced at 1 USD, try to address this if necessary
+pub fn full_range_amm_pool_position_weight(
+    position: &FullRangeLiquidityAmmPoolPosition,
+    amm_pool: &FullRangeLiquidityAmmPool,
+) -> Result<f64, FromUintError<i32>> {
+    let multiplier = position.liquidity * BIPS_SCALE / amm_pool.liquidity;
+    let multiplier: i32 = multiplier.try_into()?;
+    let multiplier = multiplier as f64;
+
+    Ok(amm_pool
+        .token_tvls
+        .iter()
+        .fold(0.0, |acc, tvl| acc + tvl * multiplier))
 }
 
 pub fn scale_points(amount: f64) -> f64 {

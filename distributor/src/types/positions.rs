@@ -1,7 +1,10 @@
 use alloy::primitives::{Address, Bytes, U256};
 use chrono::NaiveDateTime;
+use ruint::FromUintError;
 
-use crate::utils::{amm_pool_position_weight, HumanizeAmountError};
+use crate::utils::{
+    concentrated_amm_pool_position_weight, full_range_amm_pool_position_weight, HumanizeAmountError,
+};
 
 pub trait BasePositionExt<E> {
     fn base_mut(&mut self) -> &mut BasePosition;
@@ -30,23 +33,29 @@ impl<E> BasePositionExt<E> for BasePosition {
 }
 
 #[derive(Debug)]
-pub struct AmmPool {
+pub struct ConcentratedLiquidityAmmPool {
     pub token0_decimals: i32,
     pub token1_decimals: i32,
     pub tick: i32,
 }
 
 #[derive(Debug)]
-pub struct AmmPoolPosition {
+pub struct FullRangeLiquidityAmmPool {
+    pub liquidity: U256,
+    pub token_tvls: Vec<f64>,
+}
+
+#[derive(Debug)]
+pub struct ConcentratedLiquidityAmmPoolPosition {
     pub base: BasePosition,
     pub lower_tick: i32,
     pub upper_tick: i32,
     pub liquidity: U256,
 }
 
-impl AmmPoolPosition {
+impl ConcentratedLiquidityAmmPoolPosition {
     pub fn new_without_usd_value(
-        amm_pool: &AmmPool,
+        amm_pool: &ConcentratedLiquidityAmmPool,
         id: Bytes,
         owner: Address,
         last_accrued_at: NaiveDateTime,
@@ -67,7 +76,7 @@ impl AmmPoolPosition {
             liquidity,
         };
 
-        let weight = amm_pool_position_weight(&position, amm_pool)?;
+        let weight = concentrated_amm_pool_position_weight(&position, amm_pool)?;
         position.base.weight = weight;
         position.base.minimum_weight = weight;
 
@@ -75,12 +84,55 @@ impl AmmPoolPosition {
     }
 }
 
-impl BasePositionExt<AmmPool> for AmmPoolPosition {
+impl BasePositionExt<ConcentratedLiquidityAmmPool> for ConcentratedLiquidityAmmPoolPosition {
     fn base_mut(&mut self) -> &mut BasePosition {
         &mut self.base
     }
 
-    fn is_active_based_on_extra_data(&self, amm_pool: &AmmPool) -> bool {
+    fn is_active_based_on_extra_data(&self, amm_pool: &ConcentratedLiquidityAmmPool) -> bool {
         self.lower_tick <= amm_pool.tick && self.upper_tick >= amm_pool.tick
+    }
+}
+
+#[derive(Debug)]
+pub struct FullRangeLiquidityAmmPoolPosition {
+    pub base: BasePosition,
+    pub liquidity: U256,
+}
+
+impl FullRangeLiquidityAmmPoolPosition {
+    pub fn new_without_usd_value(
+        amm_pool: &FullRangeLiquidityAmmPool,
+        owner: Address,
+        last_accrued_at: NaiveDateTime,
+        liquidity: U256,
+    ) -> Result<Self, FromUintError<i32>> {
+        let mut position = Self {
+            base: BasePosition {
+                id: owner.0.into(),
+                owner,
+                last_accrued_at,
+                weight: 0.0,
+                minimum_weight: 0.0,
+            },
+            liquidity,
+        };
+
+        let weight = full_range_amm_pool_position_weight(&position, amm_pool)?;
+        position.base.weight = weight;
+        position.base.minimum_weight = weight;
+
+        Ok(position)
+    }
+}
+
+impl<E> BasePositionExt<E> for FullRangeLiquidityAmmPoolPosition {
+    fn base_mut(&mut self) -> &mut BasePosition {
+        &mut self.base
+    }
+
+    fn is_active_based_on_extra_data(&self, _: &E) -> bool {
+        // no extra data condition on full range positions
+        true
     }
 }

@@ -1,1 +1,0 @@
-DROP TABLE amm_pool_targets;

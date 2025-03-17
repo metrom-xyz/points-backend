@@ -10,7 +10,11 @@ use crate::{
     constants::{DEFAULT_BLACKLISTED_ADDRESSES, MIN_POINTS_DISTRIBUTION},
     types::{
         campaign::Campaign,
-        positions::{AmmPool, AmmPoolPosition, BasePosition, BasePositionExt},
+        positions::{
+            BasePosition, BasePositionExt, ConcentratedLiquidityAmmPool,
+            ConcentratedLiquidityAmmPoolPosition, FullRangeLiquidityAmmPool,
+            FullRangeLiquidityAmmPoolPosition,
+        },
     },
     utils::scale_points,
 };
@@ -20,6 +24,7 @@ pub struct Distributor<'a, E, P: BasePositionExt<E>> {
     pub positions_by_id: HashMap<Bytes, P>,
     pub points_by_owner: HashMap<Address, f64>,
     pub extra_data: E,
+    pub reset_after_assignment: bool,
 }
 
 impl<E, P: BasePositionExt<E>> Distributor<'_, E, P> {
@@ -41,10 +46,15 @@ impl<E, P: BasePositionExt<E>> Distributor<'_, E, P> {
             let mut accrued_points = 0.0;
 
             for _ in 0..(accrual_interval / self.campaign.interval_seconds) {
-                accrued_points += position.minimum_weight * self.campaign.multiplier;
-                position.minimum_weight = position.weight;
+                accrued_points += position.minimum_weight.max(0.0) * self.campaign.multiplier;
                 position.last_accrued_at +=
                     Duration::from_secs(self.campaign.interval_seconds as u64);
+                if self.reset_after_assignment {
+                    position.weight = 0.0;
+                    position.minimum_weight = 0.0;
+                } else {
+                    position.minimum_weight = position.weight;
+                }
             }
 
             accrued_points = scale_points(accrued_points);
@@ -81,7 +91,11 @@ impl<E, P: BasePositionExt<E>> Distributor<'_, E, P> {
 }
 
 impl<'a> Distributor<'a, (), BasePosition> {
-    pub fn from_base_positions(campaign: &'a Campaign, positions: Vec<BasePosition>) -> Self {
+    pub fn from_base_positions(
+        campaign: &'a Campaign,
+        positions: Vec<BasePosition>,
+        reset_after_assignment: bool,
+    ) -> Self {
         Self {
             campaign,
             positions_by_id: positions
@@ -90,17 +104,18 @@ impl<'a> Distributor<'a, (), BasePosition> {
                 .collect(),
             points_by_owner: HashMap::new(),
             extra_data: (),
+            reset_after_assignment,
         }
     }
 }
 
 pub type BasePositionsDistributor<'a> = Distributor<'a, (), BasePosition>;
 
-impl<'a> Distributor<'a, AmmPool, AmmPoolPosition> {
-    pub fn from_amm_pool_positions(
+impl<'a> Distributor<'a, ConcentratedLiquidityAmmPool, ConcentratedLiquidityAmmPoolPosition> {
+    pub fn from_concentrated_liquidity_amm_pool_positions(
         campaign: &'a Campaign,
-        amm_pool: AmmPool,
-        positions: Vec<AmmPoolPosition>,
+        amm_pool: ConcentratedLiquidityAmmPool,
+        positions: Vec<ConcentratedLiquidityAmmPoolPosition>,
     ) -> Self {
         Self {
             campaign,
@@ -110,8 +125,26 @@ impl<'a> Distributor<'a, AmmPool, AmmPoolPosition> {
                 .collect(),
             points_by_owner: HashMap::new(),
             extra_data: amm_pool,
+            reset_after_assignment: false,
         }
     }
 }
 
-pub type AmmPoolPositionsDistributor<'a> = Distributor<'a, AmmPool, AmmPoolPosition>;
+impl<'a> Distributor<'a, FullRangeLiquidityAmmPool, FullRangeLiquidityAmmPoolPosition> {
+    pub fn from_full_range_liquidity_amm_pool_positions(
+        campaign: &'a Campaign,
+        amm_pool: FullRangeLiquidityAmmPool,
+        positions: Vec<FullRangeLiquidityAmmPoolPosition>,
+    ) -> Self {
+        Self {
+            campaign,
+            positions_by_id: positions
+                .into_iter()
+                .map(|position| (position.base.id.clone(), position))
+                .collect(),
+            points_by_owner: HashMap::new(),
+            extra_data: amm_pool,
+            reset_after_assignment: false,
+        }
+    }
+}

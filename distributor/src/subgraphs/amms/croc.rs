@@ -6,6 +6,7 @@ use metrom_commons::{
     subgraphs::{
         croc_amm_subgraph_schema as schema, SerdeAddress, SerdeBytes, SerdeI256, SerdeU256,
     },
+    types::amm_pool_id::AmmPoolId,
     utils::{u256_to_naive_date_time, NaiveDateTimeFromU256Error},
 };
 use ruint::{FromUintError, ToUintError};
@@ -15,14 +16,13 @@ use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
     subgraphs::SortableUpdate,
     types::{
-        campaign::PoolId,
-        positions::{AmmPool, AmmPoolPosition},
-        updates::{AmmPoolUpdate, AmmPoolUpdatePayload},
+        positions::{ConcentratedLiquidityAmmPool, ConcentratedLiquidityAmmPoolPosition},
+        updates::{ConcentratedLiquidityAmmPoolUpdate, ConcentratedLiquidityAmmPoolUpdatePayload},
     },
     utils::HumanizeAmountError,
 };
 
-use super::AmmSubgraphClient;
+use super::ConcentratedLiquidityAmmSubgraphClient;
 
 // pool information query structs
 
@@ -161,11 +161,11 @@ struct PoolEventsInRangeQuery {
 }
 
 #[derive(Error, Debug)]
-pub enum FetchAmmPoolPositionsAtBlockError {
+pub enum FetchAmmPoolAndPositionsAtBlockError {
     #[error("An error occurred when executing the subgraph query")]
     Query(#[source] SubgraphQueryError),
     #[error("No pool with id {0}")]
-    NoPool(PoolId),
+    NoPool(AmmPoolId),
     #[error("No tick found")]
     NoTick,
     #[error("Could not convert decimals {0} to i32")]
@@ -202,13 +202,19 @@ impl CrocSubgraphClient {
 }
 
 #[async_trait::async_trait]
-impl AmmSubgraphClient for CrocSubgraphClient {
+impl ConcentratedLiquidityAmmSubgraphClient for CrocSubgraphClient {
     async fn fetch_amm_pool_and_positions_at_block(
         &self,
         block_number: i64,
         campaign_start_timestamp: NaiveDateTime,
-        pool_id: PoolId,
-    ) -> Result<(AmmPool, Vec<AmmPoolPosition>), Box<dyn std::error::Error + Sync + Send>> {
+        pool_id: AmmPoolId,
+    ) -> Result<
+        (
+            ConcentratedLiquidityAmmPool,
+            Vec<ConcentratedLiquidityAmmPoolPosition>,
+        ),
+        Box<dyn std::error::Error + Sync + Send>,
+    > {
         let pool = pool_id.encode_hex_with_prefix();
 
         let PoolInformation {
@@ -224,16 +230,16 @@ impl AmmSubgraphClient for CrocSubgraphClient {
                 },
             ))
             .await
-            .map_err(FetchAmmPoolPositionsAtBlockError::Query)?
+            .map_err(FetchAmmPoolAndPositionsAtBlockError::Query)?
             .pool
-            .ok_or(FetchAmmPoolPositionsAtBlockError::NoPool(pool_id))?;
+            .ok_or(FetchAmmPoolAndPositionsAtBlockError::NoPool(pool_id))?;
 
-        let amm_pool = AmmPool {
+        let amm_pool = ConcentratedLiquidityAmmPool {
             token0_decimals: token0.decimals.0.try_into().map_err(|err| {
-                FetchAmmPoolPositionsAtBlockError::ConvertDecimals(token0.decimals.0, err)
+                FetchAmmPoolAndPositionsAtBlockError::ConvertDecimals(token0.decimals.0, err)
             })?,
             token1_decimals: token1.decimals.0.try_into().map_err(|err| {
-                FetchAmmPoolPositionsAtBlockError::ConvertDecimals(token1.decimals.0, err)
+                FetchAmmPoolAndPositionsAtBlockError::ConvertDecimals(token1.decimals.0, err)
             })?,
             tick,
         };
@@ -252,7 +258,7 @@ impl AmmSubgraphClient for CrocSubgraphClient {
                     liquidity_gt: Some(U256::ZERO.into()),
                 }))
                 .await
-                .map_err(FetchAmmPoolPositionsAtBlockError::Query)?
+                .map_err(FetchAmmPoolAndPositionsAtBlockError::Query)?
                 .positions;
 
             last_id = if subgraph_positions.len() < SUBGRAPH_PAGE_SIZE as usize {
@@ -264,13 +270,13 @@ impl AmmSubgraphClient for CrocSubgraphClient {
             for position in subgraph_positions.into_iter() {
                 let lower_tick = position
                     .lower_tick
-                    .ok_or(FetchAmmPoolPositionsAtBlockError::NoTick)?;
+                    .ok_or(FetchAmmPoolAndPositionsAtBlockError::NoTick)?;
                 let upper_tick = position
                     .upper_tick
-                    .ok_or(FetchAmmPoolPositionsAtBlockError::NoTick)?;
+                    .ok_or(FetchAmmPoolAndPositionsAtBlockError::NoTick)?;
 
                 positions.push(
-                    AmmPoolPosition::new_without_usd_value(
+                    ConcentratedLiquidityAmmPoolPosition::new_without_usd_value(
                         &amm_pool,
                         position.id.0,
                         position.owner.0,
@@ -279,7 +285,7 @@ impl AmmSubgraphClient for CrocSubgraphClient {
                         upper_tick,
                         position.concentrated_liquidity.0,
                     )
-                    .map_err(FetchAmmPoolPositionsAtBlockError::Instantiate)?,
+                    .map_err(FetchAmmPoolAndPositionsAtBlockError::Instantiate)?,
                 );
             }
 
@@ -295,8 +301,9 @@ impl AmmSubgraphClient for CrocSubgraphClient {
         &self,
         from: NaiveDateTime,
         to: NaiveDateTime,
-        pool_id: PoolId,
-    ) -> Result<Vec<AmmPoolUpdate>, Box<dyn std::error::Error + Sync + Send>> {
+        pool_id: AmmPoolId,
+    ) -> Result<Vec<ConcentratedLiquidityAmmPoolUpdate>, Box<dyn std::error::Error + Sync + Send>>
+    {
         if to <= from {
             return Err(FetchAmmPoolUpdatesInRangeError::InvalidRange(to, from).into());
         }
@@ -346,10 +353,10 @@ impl AmmSubgraphClient for CrocSubgraphClient {
             for liquidity_change in response.liquidity_changes.into_iter() {
                 updates.push(SortableUpdate {
                     update_id: liquidity_change.id.0,
-                    update: AmmPoolUpdate {
+                    update: ConcentratedLiquidityAmmPoolUpdate {
                         timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)
                             .map_err(FetchAmmPoolUpdatesInRangeError::ConvertTimestamp)?,
-                        payload: AmmPoolUpdatePayload::Liquidity {
+                        payload: ConcentratedLiquidityAmmPoolUpdatePayload::Liquidity {
                             position_id: liquidity_change.position.id.0,
                             owner: liquidity_change.position.owner.0,
                             lower_tick: liquidity_change
@@ -369,10 +376,12 @@ impl AmmSubgraphClient for CrocSubgraphClient {
             for tick_change in response.tick_changes.into_iter() {
                 updates.push(SortableUpdate {
                     update_id: tick_change.id.0,
-                    update: AmmPoolUpdate {
+                    update: ConcentratedLiquidityAmmPoolUpdate {
                         timestamp: u256_to_naive_date_time(tick_change.timestamp.0)
                             .map_err(FetchAmmPoolUpdatesInRangeError::ConvertTimestamp)?,
-                        payload: AmmPoolUpdatePayload::Tick(tick_change.new_tick),
+                        payload: ConcentratedLiquidityAmmPoolUpdatePayload::Tick(
+                            tick_change.new_tick,
+                        ),
                     },
                 });
             }

@@ -1,4 +1,4 @@
-use alloy::primitives::{Address, Bytes, I256};
+use alloy::primitives::{Address, Bytes, I256, U256};
 use chrono::NaiveDateTime;
 
 #[derive(Debug)]
@@ -23,7 +23,7 @@ pub struct StabilityPoolUpdate {
 }
 
 #[derive(Debug)]
-pub enum AmmPoolUpdatePayload {
+pub enum ConcentratedLiquidityAmmPoolUpdatePayload {
     Liquidity {
         position_id: Bytes,
         owner: Address,
@@ -39,7 +39,35 @@ pub enum AmmPoolUpdatePayload {
 }
 
 #[derive(Debug)]
-pub struct AmmPoolUpdate {
+pub struct ConcentratedLiquidityAmmPoolUpdate {
     pub timestamp: NaiveDateTime,
-    pub payload: AmmPoolUpdatePayload,
+    pub payload: ConcentratedLiquidityAmmPoolUpdatePayload,
+}
+
+#[derive(Debug)]
+pub enum FullRangeLiquidityAmmPoolUpdatePayload {
+    Liquidity {
+        owner: Address,
+        delta: I256,
+    },
+    Transfer {
+        from: Bytes,
+        to: Address,
+        amount: U256,
+    },
+}
+
+pub struct FullRangeLiquidityAmmPoolUpdate {
+    pub timestamp: NaiveDateTime,
+    pub payload: FullRangeLiquidityAmmPoolUpdatePayload,
+}
+
+#[derive(Debug)]
+pub struct AmmPoolSwap {
+    pub timestamp: NaiveDateTime,
+    pub from: Address,
+    pub token_in: Address,
+    pub amount_in: f64,
+    pub token_out: Address,
+    pub amount_out: f64,
 }

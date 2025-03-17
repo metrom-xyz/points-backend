@@ -12,7 +12,7 @@ use std::{collections::HashMap, process, sync::Arc};
 use amms_registry::AmmsRegistry;
 use futures::{stream::FuturesUnordered, FutureExt, StreamExt};
 use metrom_commons::{cron_scheduler::CronScheduler, types::amm::Amm};
-use subgraphs::amms::croc::CrocSubgraphClient;
+use subgraphs::amms::{croc::CrocSubgraphClient, curve::CurveSubgraphClient};
 
 use crate::{
     subgraphs::blocks::BlocksSubgraphClient, tasks::UpdateCampaignsParams, types::config::Config,
@@ -49,17 +49,37 @@ pub async fn start() {
         let mut amms_registry = AmmsRegistry::default();
         for (brand, by_amm) in chain_config.subgraph_urls.dexes.into_iter() {
             for (amm, url) in by_amm {
-                let client = match amm {
-                    Amm::Croc => Box::new(
-                        CrocSubgraphClient::new(url)
-                            .expect("Could not build subgraph client for dex"),
-                    ),
+                match amm {
+                    Amm::Croc => {
+                        amms_registry.add_concentrated(
+                            brand.clone(),
+                            amm,
+                            Box::new(
+                                CrocSubgraphClient::new(url)
+                                    .expect("Could not build Croc subgraph client for dex"),
+                            ),
+                        );
+                    }
+                    Amm::Curve => {
+                        amms_registry.add_full_range(
+                            brand.clone(),
+                            amm,
+                            Box::new(
+                                CurveSubgraphClient::new(url.clone())
+                                    .expect("Could not build Curve subgraph client for dex"),
+                            ),
+                        );
+                        amms_registry.add_swaps(
+                            brand.clone(),
+                            amm,
+                            Box::new(
+                                CurveSubgraphClient::new(url)
+                                    .expect("Could not build Curve subgraph client for dex"),
+                            ),
+                        );
+                    }
                     Amm::ConcentratedLiquidityV3 | Amm::StableSwap => panic!("Unsupported AMM"),
                 };
-
-                amms_registry
-                    .add(brand.clone(), amm, client)
-                    .expect("Could not initialize AMM subgraph");
             }
         }
         let amms_registry = Arc::new(amms_registry);

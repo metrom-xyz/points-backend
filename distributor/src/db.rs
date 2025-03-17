@@ -1,17 +1,26 @@
-use std::{collections::HashMap, fmt::Debug};
+use std::fmt::Debug;
 
 use alloy::primitives::{Address, FixedBytes, U256};
 use chrono::{DateTime, NaiveDateTime};
-use metrom_commons::{db::DbConnectError, types::amm::Amm};
+use metrom_commons::{
+    db::DbConnectError,
+    types::{amm::Amm, amm_pool_id::AmmPoolId},
+};
 use thiserror::Error;
 use tokio_postgres::types::Type;
 
 use crate::{
     constants::DB_MAX_RECORDS_CHUNK_SIZE,
     types::{
-        campaign::{AmmPoolTarget, Campaign, CampaignTarget, LiquityCollateralTarget, PoolId},
+        campaign::{
+            AmmPoolLiquidityTarget, AmmPoolNetSwapVolumeTarget, Campaign, CampaignTarget,
+            LiquityCollateralTarget, ProcessedCampaign,
+        },
         config::CampaignConfig,
-        positions::{AmmPool, AmmPoolPosition, BasePosition},
+        positions::{
+            BasePosition, ConcentratedLiquidityAmmPool, ConcentratedLiquidityAmmPoolPosition,
+            FullRangeLiquidityAmmPool, FullRangeLiquidityAmmPoolPosition,
+        },
     },
 };
 
@@ -79,19 +88,29 @@ impl Db {
             addresses: Vec<FixedBytes<20>>,
         }
 
-        struct StoreAmmPoolTargetsParams {
+        struct StoreAmmPoolLiquidityTargetsParams {
             chain_ids: Vec<i32>,
             campaign_ids: Vec<i32>,
             amms: Vec<Amm>,
             dexes: Vec<String>,
-            pool_ids: Vec<PoolId>,
+            pool_ids: Vec<AmmPoolId>,
+        }
+
+        struct StoreAmmPoolNetSwapVolumeTargetsParams {
+            chain_ids: Vec<i32>,
+            campaign_ids: Vec<i32>,
+            amms: Vec<Amm>,
+            dexes: Vec<String>,
+            pool_ids: Vec<AmmPoolId>,
+            token_addresses: Vec<FixedBytes<20>>,
         }
 
         struct StoreParams {
             campaigns: StoreCampaignsParams,
             debt_targets: StoreBaseTargetsParams,
             stability_pool_targets: StoreBaseTargetsParams,
-            amm_pool_targets: StoreAmmPoolTargetsParams,
+            amm_pool_liquidity_targets: StoreAmmPoolLiquidityTargetsParams,
+            amm_pool_net_swap_volume_targets: StoreAmmPoolNetSwapVolumeTargetsParams,
         }
 
         let mut params = StoreParams {
@@ -114,12 +133,20 @@ impl Db {
                 campaign_ids: vec![],
                 addresses: vec![],
             },
-            amm_pool_targets: StoreAmmPoolTargetsParams {
+            amm_pool_liquidity_targets: StoreAmmPoolLiquidityTargetsParams {
                 chain_ids: vec![],
                 campaign_ids: vec![],
                 amms: vec![],
                 dexes: vec![],
                 pool_ids: vec![],
+            },
+            amm_pool_net_swap_volume_targets: StoreAmmPoolNetSwapVolumeTargetsParams {
+                chain_ids: vec![],
+                campaign_ids: vec![],
+                amms: vec![],
+                dexes: vec![],
+                pool_ids: vec![],
+                token_addresses: vec![],
             },
         };
 
@@ -158,20 +185,54 @@ impl Db {
                         .push(target.collateral.0);
                 }
                 CampaignTarget::AmmPoolLiquidity(target) => {
-                    params.amm_pool_targets.chain_ids.push(chain_id);
-                    params.amm_pool_targets.campaign_ids.push(campaign.id);
-                    params.amm_pool_targets.amms.push(target.amm);
-                    params.amm_pool_targets.dexes.push(target.dex);
-                    params.amm_pool_targets.pool_ids.push(target.pool_id);
+                    params.amm_pool_liquidity_targets.chain_ids.push(chain_id);
+                    params
+                        .amm_pool_liquidity_targets
+                        .campaign_ids
+                        .push(campaign.id);
+                    params.amm_pool_liquidity_targets.amms.push(target.amm);
+                    params.amm_pool_liquidity_targets.dexes.push(target.dex);
+                    params
+                        .amm_pool_liquidity_targets
+                        .pool_ids
+                        .push(target.pool_id);
+                }
+                CampaignTarget::AmmPoolNetSwapVolume(target) => {
+                    params
+                        .amm_pool_net_swap_volume_targets
+                        .chain_ids
+                        .push(chain_id);
+                    params
+                        .amm_pool_net_swap_volume_targets
+                        .campaign_ids
+                        .push(campaign.id);
+                    params
+                        .amm_pool_net_swap_volume_targets
+                        .amms
+                        .push(target.amm);
+                    params
+                        .amm_pool_net_swap_volume_targets
+                        .dexes
+                        .push(target.dex);
+                    params
+                        .amm_pool_net_swap_volume_targets
+                        .pool_ids
+                        .push(target.pool_id);
+                    params
+                        .amm_pool_net_swap_volume_targets
+                        .token_addresses
+                        .push(target.token_address.0);
                 }
             }
         }
 
-        let stored = self.0
-            .get()
+        let mut client = self.0.get().await.map_err(WriteDbError::Connect)?;
+        let transaction = client
+            .transaction()
             .await
-            .map_err(WriteDbError::Connect)?
-            .execute(
+            .map_err(WriteDbError::Transaction)?;
+
+        let stored = transaction.execute(
                 "INSERT INTO campaigns(chain_id, id, brand, \"from\", \"to\", interval_seconds, multiplier)
                 SELECT chain_id, id, brand, \"from\", \"to\", interval_seconds, multiplier
                 FROM UNNEST($1::INTEGER[], $2::INTEGER[], $3::VARCHAR[], $4::TIMESTAMP[], $5::TIMESTAMP[], $6::INTEGER[], $7::DOUBLE PRECISION[])
@@ -190,10 +251,7 @@ impl Db {
             .await
             .map_err(WriteDbError::Write)?;
 
-        self.0
-            .get()
-            .await
-            .map_err(WriteDbError::Connect)?
+        transaction
             .execute(
                 "INSERT INTO debt_targets(chain_id, campaign_id, collateral_address)
                 SELECT chain_id, id, collateral_address
@@ -209,10 +267,7 @@ impl Db {
             .await
             .map_err(WriteDbError::Write)?;
 
-        self.0
-            .get()
-            .await
-            .map_err(WriteDbError::Connect)?
+        transaction
             .execute(
                 "INSERT INTO stability_pool_targets(chain_id, campaign_id, collateral_address)
                 SELECT chain_id, id, collateral_address
@@ -228,26 +283,43 @@ impl Db {
             .await
             .map_err(WriteDbError::Write)?;
 
-        self.0
-            .get()
-            .await
-            .map_err(WriteDbError::Connect)?
+        transaction
             .execute(
-                "INSERT INTO amm_pool_targets(chain_id, campaign_id, amm, dex, pool_id)
+                "INSERT INTO amm_pool_liquidity_targets(chain_id, campaign_id, amm, dex, pool_id)
                 SELECT chain_id, id, amm, dex, pool_id
                 FROM UNNEST($1::INTEGER[], $2::INTEGER[], $3::VARCHAR[], $4::VARCHAR[], $5::BYTEA[])
                 AS t(chain_id, id, amm, dex, pool_id)
                 ON CONFLICT (chain_id, campaign_id) DO NOTHING",
                 &[
-                    &params.amm_pool_targets.chain_ids,
-                    &params.amm_pool_targets.campaign_ids,
-                    &params.amm_pool_targets.amms,
-                    &params.amm_pool_targets.dexes,
-                    &params.amm_pool_targets.pool_ids,
+                    &params.amm_pool_liquidity_targets.chain_ids,
+                    &params.amm_pool_liquidity_targets.campaign_ids,
+                    &params.amm_pool_liquidity_targets.amms,
+                    &params.amm_pool_liquidity_targets.dexes,
+                    &params.amm_pool_liquidity_targets.pool_ids,
                 ],
             )
             .await
             .map_err(WriteDbError::Write)?;
+
+        transaction.execute(
+                "INSERT INTO amm_pool_net_swap_volume_targets(chain_id, campaign_id, amm, dex, pool_id, token_address)
+                SELECT chain_id, id, amm, dex, pool_id, token_address
+                FROM UNNEST($1::INTEGER[], $2::INTEGER[], $3::VARCHAR[], $4::VARCHAR[], $5::BYTEA[], $6::BYTEA[])
+                AS t(chain_id, id, amm, dex, pool_id, token_address)
+                ON CONFLICT (chain_id, campaign_id) DO NOTHING",
+                &[
+                    &params.amm_pool_net_swap_volume_targets.chain_ids,
+                    &params.amm_pool_net_swap_volume_targets.campaign_ids,
+                    &params.amm_pool_net_swap_volume_targets.amms,
+                    &params.amm_pool_net_swap_volume_targets.dexes,
+                    &params.amm_pool_net_swap_volume_targets.pool_ids,
+                    &params.amm_pool_net_swap_volume_targets.token_addresses,
+                ],
+            )
+            .await
+            .map_err(WriteDbError::Write)?;
+
+        transaction.commit().await.map_err(WriteDbError::Commit)?;
 
         Ok(stored)
     }
@@ -274,16 +346,22 @@ impl Db {
                     c.multiplier,
                     dt.collateral_address AS debt_collateral_address,
                     st.collateral_address AS stability_pool_collateral_address,
-                    at.pool_id AS amm_target_pool_id,
-                    at.amm AS amm_target_amm,
-                    at.dex AS amm_target_dex
+                    alt.pool_id AS amm_liquidity_target_pool_id,
+                    alt.amm AS amm_liquidity_target_amm,
+                    alt.dex AS amm_liquidity_target_dex,
+                    ansvt.pool_id AS amm_net_swap_volume_target_pool_id,
+                    ansvt.token_address AS amm_net_swap_volume_target_token_address,
+                    ansvt.amm AS amm_net_swap_volume_target_amm,
+                    ansvt.dex AS amm_net_swap_volume_target_dex
                 FROM campaigns c
                     LEFT JOIN debt_targets dt ON c.id = dt.campaign_id
                         AND c.chain_id = dt.chain_id
                     LEFT JOIN stability_pool_targets st ON c.id = st.campaign_id
                         AND c.chain_id = st.chain_id
-                    LEFT JOIN amm_pool_targets at ON c.id = at.campaign_id
-                        AND c.chain_id = at.chain_id
+                    LEFT JOIN amm_pool_liquidity_targets alt ON c.id = alt.campaign_id
+                        AND c.chain_id = alt.chain_id
+                    LEFT JOIN amm_pool_net_swap_volume_targets ansvt ON c.id = ansvt.campaign_id
+                        AND c.chain_id = ansvt.chain_id
                 WHERE c.chain_id = $1
                     AND c.from <= $2
                     AND (c.updated_at IS NULL OR c.updated_at < c.to)",
@@ -311,17 +389,34 @@ impl Db {
                     collateral: Address(address),
                 })
             } else if let Some(pool_id) = row
-                .try_get::<_, Option<PoolId>>("amm_target_pool_id")
+                .try_get::<_, Option<AmmPoolId>>("amm_liquidity_target_pool_id")
                 .map_err(ReadDbError::Extract)?
             {
-                CampaignTarget::AmmPoolLiquidity(AmmPoolTarget {
+                CampaignTarget::AmmPoolLiquidity(AmmPoolLiquidityTarget {
                     amm: row
-                        .try_get("amm_target_amm")
+                        .try_get("amm_liquidity_target_amm")
                         .map_err(ReadDbError::Extract)?,
                     dex: row
-                        .try_get("amm_target_dex")
+                        .try_get("amm_liquidity_target_dex")
                         .map_err(ReadDbError::Extract)?,
                     pool_id,
+                })
+            } else if let Some(pool_id) = row
+                .try_get::<_, Option<AmmPoolId>>("amm_net_swap_volume_target_pool_id")
+                .map_err(ReadDbError::Extract)?
+            {
+                CampaignTarget::AmmPoolNetSwapVolume(AmmPoolNetSwapVolumeTarget {
+                    amm: row
+                        .try_get("amm_net_swap_volume_target_amm")
+                        .map_err(ReadDbError::Extract)?,
+                    dex: row
+                        .try_get("amm_net_swap_volume_target_dex")
+                        .map_err(ReadDbError::Extract)?,
+                    pool_id,
+                    token_address: Address(
+                        row.try_get("amm_net_swap_volume_target_token_address")
+                            .map_err(ReadDbError::Extract)?,
+                    ),
                 })
             } else {
                 return Err(GetProcessableCampaignError::NoTarget(id));
@@ -389,24 +484,30 @@ impl Db {
         Ok(positions)
     }
 
-    pub async fn get_campaign_amm_pool_and_positions(
+    pub async fn get_campaign_concentrated_liquidity_amm_pool_and_positions(
         &self,
         chain_id: i32,
         campaign_id: i32,
-    ) -> Result<(AmmPool, Vec<AmmPoolPosition>), ReadDbError> {
+    ) -> Result<
+        (
+            ConcentratedLiquidityAmmPool,
+            Vec<ConcentratedLiquidityAmmPoolPosition>,
+        ),
+        ReadDbError,
+    > {
         let row = self
             .0
             .get()
             .await
             .map_err(ReadDbError::Connect)?
             .query_one(
-                "SELECT token0_decimals, token1_decimals, tick FROM amm_pools WHERE chain_id = $1 AND campaign_id = $2",
+                "SELECT token0_decimals, token1_decimals, tick FROM concentrated_liquidity_amm_pools WHERE chain_id = $1 AND campaign_id = $2",
                 &[&chain_id, &campaign_id],
             )
             .await
             .map_err(ReadDbError::Fetch)?;
 
-        let amm_pool = AmmPool {
+        let amm_pool = ConcentratedLiquidityAmmPool {
             token0_decimals: row
                 .try_get("token0_decimals")
                 .map_err(ReadDbError::Extract)?,
@@ -431,7 +532,7 @@ impl Db {
                         lower_tick,
                         upper_tick,
                         liquidity
-                    FROM amm_pool_positions
+                    FROM concentrated_liquidity_amm_pool_positions
                     WHERE chain_id = $1
                         AND campaign_id = $2",
                 &[(&chain_id, Type::INT4), (&campaign_id, Type::INT4)],
@@ -442,7 +543,7 @@ impl Db {
         let mut positions = vec![];
         for row in rows.into_iter() {
             let id: Vec<u8> = row.try_get("id").map_err(ReadDbError::Extract)?;
-            positions.push(AmmPoolPosition {
+            positions.push(ConcentratedLiquidityAmmPoolPosition {
                 base: BasePosition {
                     id: id.into(),
                     owner: Address(row.try_get("owner").map_err(ReadDbError::Extract)?),
@@ -463,13 +564,93 @@ impl Db {
         Ok((amm_pool, positions))
     }
 
+    pub async fn get_campaign_full_range_liquidity_amm_pool_and_positions(
+        &self,
+        chain_id: i32,
+        campaign_id: i32,
+    ) -> Result<
+        (
+            FullRangeLiquidityAmmPool,
+            Vec<FullRangeLiquidityAmmPoolPosition>,
+        ),
+        ReadDbError,
+    > {
+        let rows = self
+            .0
+            .get()
+            .await
+            .map_err(ReadDbError::Connect)?
+            .query(
+                "SELECT 
+                    liquidity,
+                    tvl
+                FROM full_range_amm_pool p
+                    JOIN full_range_amm_pool_tvls t ON p.chain_id = t.chain_id
+                        AND p.campaign_id = t.campaign_id                    
+                WHERE P.chain_id = $1 AND P.campaign_id = $2",
+                &[&chain_id, &campaign_id],
+            )
+            .await
+            .map_err(ReadDbError::Fetch)?;
+
+        let mut amm_pool = FullRangeLiquidityAmmPool {
+            liquidity: U256::ZERO,
+            token_tvls: vec![],
+        };
+        for row in rows {
+            amm_pool.liquidity = row.try_get("liquidity").map_err(ReadDbError::Extract)?;
+            amm_pool
+                .token_tvls
+                .push(row.try_get("tvl").map_err(ReadDbError::Extract)?);
+        }
+
+        let rows = self
+            .0
+            .get()
+            .await
+            .map_err(ReadDbError::Connect)?
+            .query_typed(
+                "SELECT 
+                        id,
+                        owner,
+                        last_accrued_at,
+                        weight,
+                        minimum_weight,
+                        liquidity
+                    FROM full_range_liquidity_amm_pool_positions
+                    WHERE chain_id = $1
+                        AND campaign_id = $2",
+                &[(&chain_id, Type::INT4), (&campaign_id, Type::INT4)],
+            )
+            .await
+            .map_err(ReadDbError::Fetch)?;
+
+        let mut positions = vec![];
+        for row in rows.into_iter() {
+            let id: Vec<u8> = row.try_get("id").map_err(ReadDbError::Extract)?;
+            positions.push(FullRangeLiquidityAmmPoolPosition {
+                base: BasePosition {
+                    id: id.into(),
+                    owner: Address(row.try_get("owner").map_err(ReadDbError::Extract)?),
+                    last_accrued_at: row
+                        .try_get("last_accrued_at")
+                        .map_err(ReadDbError::Extract)?,
+                    weight: row.try_get("weight").map_err(ReadDbError::Extract)?,
+                    minimum_weight: row
+                        .try_get("minimum_weight")
+                        .map_err(ReadDbError::Extract)?,
+                },
+                liquidity: row.try_get("liquidity").map_err(ReadDbError::Extract)?,
+            })
+        }
+
+        Ok((amm_pool, positions))
+    }
+
     pub async fn save_processed_campaign(
         &self,
         updated_campaign: Campaign,
-        updated_base_positions: Vec<BasePosition>,
-        updated_amm_pool_positions: Vec<AmmPoolPosition>,
-        updated_amm_pool: Option<AmmPool>,
-        distributions: HashMap<Address, f64>,
+        processed_campaign: ProcessedCampaign,
     ) -> Result<(), WriteDbError> {
         let mut client = self.0.get().await.map_err(WriteDbError::Connect)?;
         let transaction = client
@@ -477,7 +658,8 @@ impl Db {
             .await
             .map_err(WriteDbError::Transaction)?;
 
-        let distributions: Vec<(Address, f64)> = distributions.into_iter().collect();
+        let distributions: Vec<(Address, f64)> =
+            processed_campaign.point_distributions.into_iter().collect();
         for chunk in distributions.chunks(DB_MAX_RECORDS_CHUNK_SIZE) {
             struct Params {
                 accounts: Vec<FixedBytes<20>>,
@@ -524,7 +706,10 @@ impl Db {
             minimum_weights: Vec<f64>,
         }
 
-        for chunk in updated_base_positions.chunks(DB_MAX_RECORDS_CHUNK_SIZE) {
+        for chunk in processed_campaign
+            .base_positions
+            .chunks(DB_MAX_RECORDS_CHUNK_SIZE)
+        {
             let params = chunk.iter().fold(
                 UpdateBasePositionsParams {
                     ids: vec![],
@@ -597,7 +782,7 @@ impl Db {
                 .map_err(WriteDbError::Write)?;
         }
 
-        struct UpdateAmmPoolPositionsParams<'a> {
+        struct UpdateConcentratedLiquidityAmmPoolPositionsParams<'a> {
             ids: Vec<&'a [u8]>,
             owners: Vec<FixedBytes<20>>,
             last_accrued_ats: Vec<NaiveDateTime>,
@@ -608,9 +793,12 @@ impl Db {
             liquidities: Vec<U256>,
         }
 
-        for chunk in updated_amm_pool_positions.chunks(DB_MAX_RECORDS_CHUNK_SIZE) {
+        for chunk in processed_campaign
+            .concentrated_liquidity_amm_pool_positions
+            .chunks(DB_MAX_RECORDS_CHUNK_SIZE)
+        {
             let params = chunk.iter().fold(
-                UpdateAmmPoolPositionsParams {
+                UpdateConcentratedLiquidityAmmPoolPositionsParams {
                     ids: vec![],
                     owners: vec![],
                     last_accrued_ats: vec![],
@@ -636,7 +824,7 @@ impl Db {
 
             transaction
                 .execute(
-                    "INSERT INTO amm_pool_positions(
+                    "INSERT INTO concentrated_liquidity_amm_pool_positions(
                         chain_id,
                         campaign_id,
                         id,
@@ -703,10 +891,103 @@ impl Db {
                 .map_err(WriteDbError::Write)?;
         }
 
-        if let Some(amm_pool) = updated_amm_pool {
+        struct UpdateFullRangeLiquidityAmmPoolPositionsParams<'a> {
+            ids: Vec<&'a [u8]>,
+            owners: Vec<FixedBytes<20>>,
+            last_accrued_ats: Vec<NaiveDateTime>,
+            weights: Vec<f64>,
+            minimum_weights: Vec<f64>,
+            liquidities: Vec<U256>,
+        }
+
+        for chunk in processed_campaign
+            .full_range_liquidity_amm_pool_positions
+            .chunks(DB_MAX_RECORDS_CHUNK_SIZE)
+        {
+            let params = chunk.iter().fold(
+                UpdateFullRangeLiquidityAmmPoolPositionsParams {
+                    ids: vec![],
+                    owners: vec![],
+                    last_accrued_ats: vec![],
+                    weights: vec![],
+                    minimum_weights: vec![],
+                    liquidities: vec![],
+                },
+                |mut acc, position| {
+                    acc.ids.push(&position.base.id);
+                    acc.owners.push(position.base.owner.0);
+                    acc.last_accrued_ats.push(position.base.last_accrued_at);
+                    acc.weights.push(position.base.weight);
+                    acc.minimum_weights.push(position.base.minimum_weight);
+                    acc.liquidities.push(position.liquidity);
+
+                    acc
+                },
+            );
+
             transaction
                 .execute(
-                    "INSERT INTO amm_pools(chain_id, campaign_id, token0_decimals, token1_decimals, tick)
+                    "INSERT INTO full_range_liquidity_amm_pool_positions(
+                        chain_id,
+                        campaign_id,
+                        id,
+                        owner,
+                        last_accrued_at,
+                        weight,
+                        minimum_weight,
+                        liquidity
+                    )
+                    SELECT
+                        $1,
+                        $2,
+                        id,
+                        owner,
+                        last_accrued_at,
+                        weight,
+                        minimum_weight,
+                        liquidity
+                    FROM UNNEST (
+                        $3::BYTEA[],
+                        $4::BYTEA[],
+                        $5::TIMESTAMP[],
+                        $6::DOUBLE PRECISION[],
+                        $7::DOUBLE PRECISION[],
+                        $10::NUMERIC[]
+                    )
+                    AS t(
+                        id,
+                        owner,
+                        last_accrued_at,
+                        weight,
+                        minimum_weight,
+                        liquidity
+                    )
+                    ON CONFLICT (chain_id, campaign_id, id)
+                    DO UPDATE SET
+                        owner = EXCLUDED.owner,
+                        liquidity = EXCLUDED.liquidity,
+                        last_accrued_at = EXCLUDED.last_accrued_at,
+                        weight = EXCLUDED.weight,
+                        minimum_weight = EXCLUDED.minimum_weight",
+                    &[
+                        &updated_campaign.chain_id,
+                        &updated_campaign.id,
+                        &params.ids,
+                        &params.owners,
+                        &params.last_accrued_ats,
+                        &params.weights,
+                        &params.minimum_weights,
+                        &params.liquidities,
+                    ],
+                )
+                .await
+                .map_err(WriteDbError::Write)?;
+        }
+
+        if let Some(amm_pool) = processed_campaign.concentrated_liquidity_amm_pool {
+            transaction
+                .execute(
+                    "INSERT INTO concentrated_liquidity_amm_pools(chain_id, campaign_id, token0_decimals, token1_decimals, tick)
                     VALUES ($1, $2, $3, $4, $5)
                     ON CONFLICT (chain_id, campaign_id) DO UPDATE SET tick = EXCLUDED.tick",
                     &[
@@ -715,6 +996,38 @@ impl Db {
                         &amm_pool.token0_decimals,
                         &amm_pool.token1_decimals,
                         &amm_pool.tick,
+                    ],
+                )
+                .await
+                .map_err(WriteDbError::Write)?;
+        }
+
+        if let Some(amm_pool) = processed_campaign.full_range_liquidity_amm_pool {
+            transaction
+                .execute(
+                    "INSERT INTO full_range_liquidity_amm_pools(chain_id, campaign_id, liquidity)
+                    VALUES ($1, $2, $3)
+                    ON CONFLICT (chain_id, campaign_id) DO UPDATE SET liquidity = EXCLUDED.liquidity",
+                    &[
+                        &updated_campaign.chain_id,
+                        &updated_campaign.id,
+                        &amm_pool.liquidity
+                    ],
+                )
+                .await
+                .map_err(WriteDbError::Write)?;
+
+            transaction
+                .execute(
+                    "INSERT INTO full_range_liquidity_amm_pool_tvls(chain_id, campaign_id, tvl)
+                    VALUES ($1, $2, tvl)
+                    FROM UNNEST ($3::DOUBLE PRECISION[])
+                    AS t(tvl)
+                    ON CONFLICT (chain_id, campaign_id) DO UPDATE SET tvl = EXCLUDED.tvl",
+                    &[
+                        &updated_campaign.chain_id,
+                        &updated_campaign.id,
+                        &amm_pool.token_tvls,
                     ],
                 )
                 .await

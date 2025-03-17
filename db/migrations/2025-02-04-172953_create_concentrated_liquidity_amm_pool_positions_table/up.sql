@@ -1,4 +1,4 @@
-CREATE TABLE amm_pool_positions (
+CREATE TABLE concentrated_liquidity_amm_pool_positions (
     chain_id INTEGER NOT NULL,
     campaign_id INTEGER NOT NULL,
     id BYTEA NOT NULL,

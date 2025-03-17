@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use alloy::primitives::{address, Address};
+use alloy::primitives::{address, Address, U256};
 
 // misc (units etc)
 
@@ -10,6 +10,7 @@ pub static DEFAULT_BLACKLISTED_ADDRESSES: [Address; 2] = [
 ];
 pub static MIN_POINTS_DISTRIBUTION: f64 = 0.01;
 pub static POINTS_SCALE: f64 = 100.0; // expect 2 decimal places for points
+pub static BIPS_SCALE: U256 = ruint::uint!(10_000_U256);
 
 // microservice related (timeouts, rps etc)
 
