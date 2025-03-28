@@ -5,8 +5,7 @@ mod types;
 use std::sync::Arc;
 
 use alloy::primitives::Address;
-use metrom_commons::tracing::warp::{handle_rejection, trace_route_success};
-use routes::v1::error::ApiError;
+use metrom_commons::warp::{handle_rejection, trace_route_success};
 use types::Config;
 use utoipa::OpenApi;
 use utoipa_swagger_ui::Config as SwaggerUiConfig;
@@ -70,7 +69,7 @@ pub async fn start() {
         get_swagger_json
             .or(get_swagger_ui)
             .or(get_points)
-            .recover(handle_rejection::<ApiError>)
+            .recover(handle_rejection)
             .with(cors),
     )
     .run((config.host, config.port))

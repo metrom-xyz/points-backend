@@ -1,14 +1,12 @@
 use std::sync::Arc;
 
 use alloy::primitives::Address;
+use metrom_commons::unwrap_or_api_error;
 use serde::Serialize;
 use utoipa::ToSchema;
 use warp::{Rejection, Reply};
 
-use crate::{
-    db::{Db, PointsBreakdown},
-    routes::v1::error::ApiError,
-};
+use crate::db::{Db, PointsBreakdown};
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -36,10 +34,10 @@ pub async fn get_points(
     brand: String,
     user: Address,
 ) -> Result<impl Reply, Rejection> {
-    let breakdown = db
-        .get_points_breakdown(brand, user)
-        .await
-        .map_err(|err| warp::reject::custom(ApiError::GetPoints(err)))?;
+    let breakdown = unwrap_or_api_error!(
+        db.get_points_breakdown(brand.clone(), user).await,
+        "Could not get points breakdown for brand {brand} and user {user}"
+    );
 
     let total = breakdown
         .iter()

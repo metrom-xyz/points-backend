@@ -1,11 +1,13 @@
 use alloy::primitives::{Address, FixedBytes};
-use metrom_commons::db::{self, DbConnectError};
+use metrom_commons::{
+    db::{self, DbConnectError},
+    types::amm_pool_id::AmmPoolId,
+    utoipa::{UtoipaAddress, UtoipaAmmPoolId},
+};
 use serde::Serialize;
 use thiserror::Error;
 use tokio_postgres::types::Type;
 use utoipa::ToSchema;
-
-use crate::types::{PoolId, UtoipaAddress, UtoipaPoolId};
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -16,7 +18,7 @@ pub enum PointsSource {
     #[serde(rename_all = "camelCase")]
     StabilityPool { collateral_address: UtoipaAddress },
     #[serde(rename_all = "camelCase")]
-    AmmPoolLiquidity { pool_id: UtoipaPoolId },
+    AmmPoolLiquidity { pool_id: UtoipaAmmPoolId },
 }
 
 #[derive(Serialize, ToSchema)]
@@ -104,11 +106,11 @@ impl Db {
                     collateral_address: UtoipaAddress(Address(address)),
                 }
             } else if let Some(pool_id) = row
-                .try_get::<_, Option<PoolId>>("amm_pool_id")
+                .try_get::<_, Option<AmmPoolId>>("amm_pool_id")
                 .map_err(ReadDbError::Deserialize)?
             {
                 PointsSource::AmmPoolLiquidity {
-                    pool_id: UtoipaPoolId(pool_id),
+                    pool_id: UtoipaAmmPoolId(pool_id),
                 }
             } else {
                 return Err(GetPointsBreakdownError::NoSource);

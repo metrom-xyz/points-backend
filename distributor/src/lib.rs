@@ -78,7 +78,7 @@ pub async fn start() {
                             ),
                         );
                     }
-                    Amm::ConcentratedLiquidityV3 | Amm::StableSwap => panic!("Unsupported AMM"),
+                    other => panic!("{other} is not supported as an AMM"),
                 };
             }
         }

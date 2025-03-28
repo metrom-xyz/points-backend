@@ -91,9 +91,7 @@ pub async fn process_amm_pool_liquidity_campaign(
             )
             .await
         }
-        Amm::ConcentratedLiquidityV3 | Amm::StableSwap => {
-            Err(ProcessAmmPoolLiquidityCampaignError::UnsupportedAmm(amm))
-        }
+        other => Err(ProcessAmmPoolLiquidityCampaignError::UnsupportedAmm(other)),
     }
 }
 

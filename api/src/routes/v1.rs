@@ -1,6 +1,5 @@
 use utoipa::OpenApi;
 
-pub mod error;
 pub mod points;
 
 #[derive(OpenApi)]
