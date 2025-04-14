@@ -1,11 +1,6 @@
-use std::num::ParseFloatError;
-
-use alloy::primitives::{
-    utils::{format_units, UnitsError},
-    I256, U256,
-};
+use alloy::primitives::U256;
+use metrom_commons::utils::humanize_u256;
 use ruint::FromUintError;
-use thiserror::Error;
 
 use crate::{
     constants::{BIPS_SCALE, POINTS_SCALE},
@@ -20,33 +15,11 @@ pub fn sqrt_price_at_tick(tick: i32) -> U256 {
     U256::from((sqrt_price * (1u128 << 96) as f64) as u128)
 }
 
-#[derive(Error, Debug)]
-pub enum HumanizeAmountError {
-    #[error("Could not humanize amount")]
-    Format(#[source] UnitsError),
-    #[error("Could not parse humanized amount")]
-    Parse(#[source] ParseFloatError),
-}
-
-macro_rules! impl_humanize_amount {
-    ($name:ident, $type:ty) => {
-        pub fn $name(amount: $type, decimals: u8) -> Result<f64, HumanizeAmountError> {
-            format_units(amount, decimals)
-                .map_err(HumanizeAmountError::Format)?
-                .parse::<f64>()
-                .map_err(HumanizeAmountError::Parse)
-        }
-    };
-}
-
-impl_humanize_amount!(humanize_u256, U256);
-impl_humanize_amount!(humanize_i256, I256);
-
 // TODO: here we assume all the tokens in the pool to be priced at 1 USD, try to address this if necessary
 pub fn concentrated_amm_pool_position_weight(
     position: &ConcentratedLiquidityAmmPoolPosition,
     amm_pool: &ConcentratedLiquidityAmmPool,
-) -> Result<f64, HumanizeAmountError> {
+) -> anyhow::Result<f64> {
     let lower_sqrt_price = sqrt_price_at_tick(position.lower_tick);
     let upper_sqrt_price = sqrt_price_at_tick(position.upper_tick);
 

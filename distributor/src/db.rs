@@ -1,12 +1,8 @@
-use std::fmt::Debug;
-
 use alloy::primitives::{Address, FixedBytes, U256};
+use anyhow::Context;
 use chrono::{DateTime, NaiveDateTime};
-use metrom_commons::{
-    db::DbConnectError,
-    types::{amm::Amm, amm_pool_id::AmmPoolId},
-};
-use thiserror::Error;
+use commons::SupportedAmm;
+use metrom_commons::{db::DbConnectError, types::amm_pool_id::AmmPoolId};
 use tokio_postgres::types::Type;
 
 use crate::{
@@ -23,36 +19,6 @@ use crate::{
         },
     },
 };
-
-#[derive(Error, Debug)]
-pub enum ReadDbError {
-    #[error("Could not get database connection")]
-    Connect(#[source] deadpool_postgres::PoolError),
-    #[error("Could not fetch data from the database")]
-    Fetch(#[source] tokio_postgres::Error),
-    #[error("Could not extract data from the query result")]
-    Extract(#[source] tokio_postgres::Error),
-}
-
-#[derive(Error, Debug)]
-pub enum WriteDbError {
-    #[error("Could not get database connection")]
-    Connect(#[source] deadpool_postgres::PoolError),
-    #[error("Could not write to the database")]
-    Write(#[source] tokio_postgres::Error),
-    #[error("Could not initialize transaction")]
-    Transaction(#[source] tokio_postgres::Error),
-    #[error("Could not commit transaction")]
-    Commit(#[source] tokio_postgres::Error),
-}
-
-#[derive(Error, Debug)]
-pub enum GetProcessableCampaignError {
-    #[error(transparent)]
-    Db(#[from] ReadDbError),
-    #[error("Missing target for campaign with id {0}")]
-    NoTarget(i32),
-}
 
 pub struct Db(deadpool_postgres::Pool);
 
@@ -71,7 +37,7 @@ impl Db {
         &self,
         chain_id: i32,
         campaigns: Vec<CampaignConfig>,
-    ) -> Result<u64, WriteDbError> {
+    ) -> anyhow::Result<u64> {
         struct StoreCampaignsParams {
             chain_ids: Vec<i32>,
             brands: Vec<String>,
@@ -91,7 +57,7 @@ impl Db {
         struct StoreAmmPoolLiquidityTargetsParams {
             chain_ids: Vec<i32>,
             campaign_ids: Vec<i32>,
-            amms: Vec<Amm>,
+            amms: Vec<SupportedAmm>,
             dexes: Vec<String>,
             pool_ids: Vec<AmmPoolId>,
         }
@@ -99,7 +65,7 @@ impl Db {
         struct StoreAmmPoolNetSwapVolumeTargetsParams {
             chain_ids: Vec<i32>,
             campaign_ids: Vec<i32>,
-            amms: Vec<Amm>,
+            amms: Vec<SupportedAmm>,
             dexes: Vec<String>,
             pool_ids: Vec<AmmPoolId>,
             token_addresses: Vec<FixedBytes<20>>,
@@ -226,11 +192,15 @@ impl Db {
             }
         }
 
-        let mut client = self.0.get().await.map_err(WriteDbError::Connect)?;
+        let mut client = self
+            .0
+            .get()
+            .await
+            .context("Could not connect to the database")?;
         let transaction = client
             .transaction()
             .await
-            .map_err(WriteDbError::Transaction)?;
+            .context("Could not initialize transaction")?;
 
         let stored = transaction.execute(
                 "INSERT INTO campaigns(chain_id, id, brand, \"from\", \"to\", interval_seconds, multiplier)
@@ -248,8 +218,7 @@ impl Db {
                     &params.campaigns.multipliers,
                 ],
             )
-            .await
-            .map_err(WriteDbError::Write)?;
+            .await.context("Could not store campaigns")?;
 
         transaction
             .execute(
@@ -265,7 +234,7 @@ impl Db {
                 ],
             )
             .await
-            .map_err(WriteDbError::Write)?;
+            .context("Could not store debt targets")?;
 
         transaction
             .execute(
@@ -281,7 +250,7 @@ impl Db {
                 ],
             )
             .await
-            .map_err(WriteDbError::Write)?;
+            .context("Could not store stability pool targets")?;
 
         transaction
             .execute(
@@ -299,7 +268,7 @@ impl Db {
                 ],
             )
             .await
-            .map_err(WriteDbError::Write)?;
+            .context("Could not store AMM pool liquidity targets")?;
 
         transaction.execute(
                 "INSERT INTO amm_pool_net_swap_volume_targets(chain_id, campaign_id, amm, dex, pool_id, token_address)
@@ -317,9 +286,12 @@ impl Db {
                 ],
             )
             .await
-            .map_err(WriteDbError::Write)?;
+            .context("Could not store AMM pool net swap volume targets")?;
 
-        transaction.commit().await.map_err(WriteDbError::Commit)?;
+        transaction
+            .commit()
+            .await
+            .context("Could not commit transaction")?;
 
         Ok(stored)
     }
@@ -328,12 +300,12 @@ impl Db {
         &self,
         chain_id: i32,
         update_time: &NaiveDateTime,
-    ) -> Result<Vec<Campaign>, GetProcessableCampaignError> {
+    ) -> anyhow::Result<Vec<Campaign>> {
         let rows = self
             .0
             .get()
             .await
-            .map_err(ReadDbError::Connect)?
+            .context("Could not connect to the database")?
             .query_typed(
                 "SELECT 
                     c.chain_id,
@@ -368,72 +340,57 @@ impl Db {
                 &[(&chain_id, Type::INT4), (&update_time, Type::TIMESTAMP)],
             )
             .await
-            .map_err(ReadDbError::Fetch)?;
+            .context("Could not fetch processable campaigns from the database")?;
 
         let mut campaigns = vec![];
         for row in rows.into_iter() {
-            let id = row.try_get("id").map_err(ReadDbError::Extract)?;
+            let id = row.try_get("id")?;
 
-            let target = if let Some(address) = row
-                .try_get::<_, Option<FixedBytes<20>>>("debt_collateral_address")
-                .map_err(ReadDbError::Extract)?
+            let target = if let Some(address) =
+                row.try_get::<_, Option<FixedBytes<20>>>("debt_collateral_address")?
             {
                 CampaignTarget::Debt(LiquityCollateralTarget {
                     collateral: Address(address),
                 })
-            } else if let Some(address) = row
-                .try_get::<_, Option<FixedBytes<20>>>("stability_pool_collateral_address")
-                .map_err(ReadDbError::Extract)?
+            } else if let Some(address) =
+                row.try_get::<_, Option<FixedBytes<20>>>("stability_pool_collateral_address")?
             {
                 CampaignTarget::StabilityPool(LiquityCollateralTarget {
                     collateral: Address(address),
                 })
-            } else if let Some(pool_id) = row
-                .try_get::<_, Option<AmmPoolId>>("amm_liquidity_target_pool_id")
-                .map_err(ReadDbError::Extract)?
+            } else if let Some(pool_id) =
+                row.try_get::<_, Option<AmmPoolId>>("amm_liquidity_target_pool_id")?
             {
                 CampaignTarget::AmmPoolLiquidity(AmmPoolLiquidityTarget {
-                    amm: row
-                        .try_get("amm_liquidity_target_amm")
-                        .map_err(ReadDbError::Extract)?,
-                    dex: row
-                        .try_get("amm_liquidity_target_dex")
-                        .map_err(ReadDbError::Extract)?,
+                    amm: row.try_get("amm_liquidity_target_amm")?,
+                    dex: row.try_get("amm_liquidity_target_dex")?,
                     pool_id,
                 })
-            } else if let Some(pool_id) = row
-                .try_get::<_, Option<AmmPoolId>>("amm_net_swap_volume_target_pool_id")
-                .map_err(ReadDbError::Extract)?
+            } else if let Some(pool_id) =
+                row.try_get::<_, Option<AmmPoolId>>("amm_net_swap_volume_target_pool_id")?
             {
                 CampaignTarget::AmmPoolNetSwapVolume(AmmPoolNetSwapVolumeTarget {
-                    amm: row
-                        .try_get("amm_net_swap_volume_target_amm")
-                        .map_err(ReadDbError::Extract)?,
-                    dex: row
-                        .try_get("amm_net_swap_volume_target_dex")
-                        .map_err(ReadDbError::Extract)?,
+                    amm: row.try_get("amm_net_swap_volume_target_amm")?,
+                    dex: row.try_get("amm_net_swap_volume_target_dex")?,
                     pool_id,
                     token_address: Address(
-                        row.try_get("amm_net_swap_volume_target_token_address")
-                            .map_err(ReadDbError::Extract)?,
+                        row.try_get("amm_net_swap_volume_target_token_address")?,
                     ),
                 })
             } else {
-                return Err(GetProcessableCampaignError::NoTarget(id));
+                anyhow::bail!("No target for campaigns with id {id}");
             };
 
             campaigns.push(Campaign {
-                chain_id: row.try_get("chain_id").map_err(ReadDbError::Extract)?,
+                chain_id: row.try_get("chain_id")?,
                 id,
-                brand: row.try_get("brand").map_err(ReadDbError::Extract)?,
-                from: row.try_get("from").map_err(ReadDbError::Extract)?,
-                to: row.try_get("to").map_err(ReadDbError::Extract)?,
-                updated_at: row.try_get("updated_at").map_err(ReadDbError::Extract)?,
+                brand: row.try_get("brand")?,
+                from: row.try_get("from")?,
+                to: row.try_get("to")?,
+                updated_at: row.try_get("updated_at")?,
                 target,
-                interval_seconds: row
-                    .try_get("interval_seconds")
-                    .map_err(ReadDbError::Extract)?,
-                multiplier: row.try_get("multiplier").map_err(ReadDbError::Extract)?,
+                interval_seconds: row.try_get("interval_seconds")?,
+                multiplier: row.try_get("multiplier")?,
             });
         }
 
@@ -444,12 +401,12 @@ impl Db {
         &self,
         chain_id: i32,
         campaign_id: i32,
-    ) -> Result<Vec<BasePosition>, ReadDbError> {
+    ) -> anyhow::Result<Vec<BasePosition>> {
         let rows = self
             .0
             .get()
             .await
-            .map_err(ReadDbError::Connect)?
+            .context("Could not connect to the database")?
             .query_typed(
                 "SELECT
                     id,
@@ -463,21 +420,17 @@ impl Db {
                 &[(&chain_id, Type::INT4), (&campaign_id, Type::INT4)],
             )
             .await
-            .map_err(ReadDbError::Fetch)?;
+            .context("Could not fetch base position campaigns from the database")?;
 
         let mut positions = vec![];
         for row in rows.into_iter() {
-            let id: Vec<u8> = row.try_get("id").map_err(ReadDbError::Extract)?;
+            let id: Vec<u8> = row.try_get("id")?;
             positions.push(BasePosition {
                 id: id.into(),
-                owner: Address(row.try_get("owner").map_err(ReadDbError::Extract)?),
-                last_accrued_at: row
-                    .try_get("last_accrued_at")
-                    .map_err(ReadDbError::Extract)?,
-                weight: row.try_get("weight").map_err(ReadDbError::Extract)?,
-                minimum_weight: row
-                    .try_get("minimum_weight")
-                    .map_err(ReadDbError::Extract)?,
+                owner: Address(row.try_get("owner")?),
+                last_accrued_at: row.try_get("last_accrued_at")?,
+                weight: row.try_get("weight")?,
+                minimum_weight: row.try_get("minimum_weight")?,
             })
         }
 
@@ -488,40 +441,33 @@ impl Db {
         &self,
         chain_id: i32,
         campaign_id: i32,
-    ) -> Result<
-        (
-            ConcentratedLiquidityAmmPool,
-            Vec<ConcentratedLiquidityAmmPoolPosition>,
-        ),
-        ReadDbError,
-    > {
+    ) -> anyhow::Result<(
+        ConcentratedLiquidityAmmPool,
+        Vec<ConcentratedLiquidityAmmPoolPosition>,
+    )> {
         let row = self
             .0
             .get()
             .await
-            .map_err(ReadDbError::Connect)?
+            .context("Could not connect to the database")?
             .query_one(
                 "SELECT token0_decimals, token1_decimals, tick FROM concentrated_liquidity_amm_pools WHERE chain_id = $1 AND campaign_id = $2",
                 &[&chain_id, &campaign_id],
             )
             .await
-            .map_err(ReadDbError::Fetch)?;
+            .context("Could not fetch concentrated liquidity AMM pool from the database")?;
 
         let amm_pool = ConcentratedLiquidityAmmPool {
-            token0_decimals: row
-                .try_get("token0_decimals")
-                .map_err(ReadDbError::Extract)?,
-            token1_decimals: row
-                .try_get("token0_decimals")
-                .map_err(ReadDbError::Extract)?,
-            tick: row.try_get("tick").map_err(ReadDbError::Extract)?,
+            token0_decimals: row.try_get("token0_decimals")?,
+            token1_decimals: row.try_get("token0_decimals")?,
+            tick: row.try_get("tick")?,
         };
 
         let rows = self
             .0
             .get()
             .await
-            .map_err(ReadDbError::Connect)?
+            .context("Could not connect to the database")?
             .query_typed(
                 "SELECT 
                         id,
@@ -538,26 +484,22 @@ impl Db {
                 &[(&chain_id, Type::INT4), (&campaign_id, Type::INT4)],
             )
             .await
-            .map_err(ReadDbError::Fetch)?;
+            .context("Could not fetch campaign concentrated liquidity AMM pool positions from the database")?;
 
         let mut positions = vec![];
         for row in rows.into_iter() {
-            let id: Vec<u8> = row.try_get("id").map_err(ReadDbError::Extract)?;
+            let id: Vec<u8> = row.try_get("id")?;
             positions.push(ConcentratedLiquidityAmmPoolPosition {
                 base: BasePosition {
                     id: id.into(),
-                    owner: Address(row.try_get("owner").map_err(ReadDbError::Extract)?),
-                    last_accrued_at: row
-                        .try_get("last_accrued_at")
-                        .map_err(ReadDbError::Extract)?,
-                    weight: row.try_get("weight").map_err(ReadDbError::Extract)?,
-                    minimum_weight: row
-                        .try_get("minimum_weight")
-                        .map_err(ReadDbError::Extract)?,
+                    owner: Address(row.try_get("owner")?),
+                    last_accrued_at: row.try_get("last_accrued_at")?,
+                    weight: row.try_get("weight")?,
+                    minimum_weight: row.try_get("minimum_weight")?,
                 },
-                lower_tick: row.try_get("lower_tick").map_err(ReadDbError::Extract)?,
-                upper_tick: row.try_get("upper_tick").map_err(ReadDbError::Extract)?,
-                liquidity: row.try_get("liquidity").map_err(ReadDbError::Extract)?,
+                lower_tick: row.try_get("lower_tick")?,
+                upper_tick: row.try_get("upper_tick")?,
+                liquidity: row.try_get("liquidity")?,
             })
         }
 
@@ -568,18 +510,15 @@ impl Db {
         &self,
         chain_id: i32,
         campaign_id: i32,
-    ) -> Result<
-        (
-            FullRangeLiquidityAmmPool,
-            Vec<FullRangeLiquidityAmmPoolPosition>,
-        ),
-        ReadDbError,
-    > {
+    ) -> anyhow::Result<(
+        FullRangeLiquidityAmmPool,
+        Vec<FullRangeLiquidityAmmPoolPosition>,
+    )> {
         let rows = self
             .0
             .get()
             .await
-            .map_err(ReadDbError::Connect)?
+            .context("Could not connect to the database")?
             .query(
                 "SELECT 
                     liquidity,
@@ -591,24 +530,22 @@ impl Db {
                 &[&chain_id, &campaign_id],
             )
             .await
-            .map_err(ReadDbError::Fetch)?;
+            .context("Could not fetch full range liquidity AMM pool")?;
 
         let mut amm_pool = FullRangeLiquidityAmmPool {
             liquidity: U256::ZERO,
             token_tvls: vec![],
         };
         for row in rows {
-            amm_pool.liquidity = row.try_get("liquidity").map_err(ReadDbError::Extract)?;
-            amm_pool
-                .token_tvls
-                .push(row.try_get("tvl").map_err(ReadDbError::Extract)?);
+            amm_pool.liquidity = row.try_get("liquidity")?;
+            amm_pool.token_tvls.push(row.try_get("tvl")?);
         }
 
         let rows = self
             .0
             .get()
             .await
-            .map_err(ReadDbError::Connect)?
+            .context("Could not connect to the database")?
             .query_typed(
                 "SELECT 
                         id,
@@ -623,24 +560,20 @@ impl Db {
                 &[(&chain_id, Type::INT4), (&campaign_id, Type::INT4)],
             )
             .await
-            .map_err(ReadDbError::Fetch)?;
+            .context("Could not fetch full range liquidity AMM pool positions")?;
 
         let mut positions = vec![];
         for row in rows.into_iter() {
-            let id: Vec<u8> = row.try_get("id").map_err(ReadDbError::Extract)?;
+            let id: Vec<u8> = row.try_get("id")?;
             positions.push(FullRangeLiquidityAmmPoolPosition {
                 base: BasePosition {
                     id: id.into(),
-                    owner: Address(row.try_get("owner").map_err(ReadDbError::Extract)?),
-                    last_accrued_at: row
-                        .try_get("last_accrued_at")
-                        .map_err(ReadDbError::Extract)?,
-                    weight: row.try_get("weight").map_err(ReadDbError::Extract)?,
-                    minimum_weight: row
-                        .try_get("minimum_weight")
-                        .map_err(ReadDbError::Extract)?,
+                    owner: Address(row.try_get("owner")?),
+                    last_accrued_at: row.try_get("last_accrued_at")?,
+                    weight: row.try_get("weight")?,
+                    minimum_weight: row.try_get("minimum_weight")?,
                 },
-                liquidity: row.try_get("liquidity").map_err(ReadDbError::Extract)?,
+                liquidity: row.try_get("liquidity")?,
             })
         }
 
@@ -651,12 +584,16 @@ impl Db {
         &self,
         updated_campaign: Campaign,
         processed_campaign: ProcessedCampaign,
-    ) -> Result<(), WriteDbError> {
-        let mut client = self.0.get().await.map_err(WriteDbError::Connect)?;
+    ) -> anyhow::Result<()> {
+        let mut client = self
+            .0
+            .get()
+            .await
+            .context("Could not connect to the database")?;
         let transaction = client
             .transaction()
             .await
-            .map_err(WriteDbError::Transaction)?;
+            .context("Could not initialize transaction")?;
 
         let distributions: Vec<(Address, f64)> =
             processed_campaign.point_distributions.into_iter().collect();
@@ -695,7 +632,7 @@ impl Db {
                     ],
                 )
                 .await
-                .map_err(WriteDbError::Write)?;
+                .context("Could not store updated distributions")?;
         }
 
         struct UpdateBasePositionsParams<'a> {
@@ -779,7 +716,7 @@ impl Db {
                     ],
                 )
                 .await
-                .map_err(WriteDbError::Write)?;
+                .context("Could not store updated base positions")?;
         }
 
         struct UpdateConcentratedLiquidityAmmPoolPositionsParams<'a> {
@@ -888,7 +825,7 @@ impl Db {
                     ],
                 )
                 .await
-                .map_err(WriteDbError::Write)?;
+                .context("Could not store updated concentrated liquidity AMM pool positions")?;
         }
 
         struct UpdateFullRangeLiquidityAmmPoolPositionsParams<'a> {
@@ -981,7 +918,7 @@ impl Db {
                     ],
                 )
                 .await
-                .map_err(WriteDbError::Write)?;
+                .context("Could not store updated full range liquidity AMM pool positions")?;
         }
 
         if let Some(amm_pool) = processed_campaign.concentrated_liquidity_amm_pool {
@@ -999,7 +936,7 @@ impl Db {
                     ],
                 )
                 .await
-                .map_err(WriteDbError::Write)?;
+                .context("Could not store updated concentrated liquidity AMM pools")?;
         }
 
         if let Some(amm_pool) = processed_campaign.full_range_liquidity_amm_pool {
@@ -1015,7 +952,7 @@ impl Db {
                     ],
                 )
                 .await
-                .map_err(WriteDbError::Write)?;
+                .context("Could not store updated full range liquidity AMM pools")?;
 
             transaction
                 .execute(
@@ -1031,7 +968,7 @@ impl Db {
                     ],
                 )
                 .await
-                .map_err(WriteDbError::Write)?;
+                .context("Could not store full range liquidity AMM pool TVLs")?;
         }
 
         transaction
@@ -1044,9 +981,12 @@ impl Db {
                 ],
             )
             .await
-            .map_err(WriteDbError::Write)?;
+            .context("Could not store updated campaigns")?;
 
-        transaction.commit().await.map_err(WriteDbError::Commit)?;
+        transaction
+            .commit()
+            .await
+            .context("Could not commit transaction")?;
 
         Ok(())
     }

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use metrom_commons::types::amm::Amm;
+use commons::SupportedAmm;
 use serde::Deserialize;
 
 use super::campaign::CampaignTarget;
@@ -15,7 +15,7 @@ pub struct DbConfig {
 pub struct SubgraphUrlsConfig {
     pub blocks: String,
     pub liquity_v2s: HashMap<String, String>,
-    pub dexes: HashMap<String, HashMap<Amm, String>>,
+    pub dexes: HashMap<String, HashMap<SupportedAmm, String>>,
 }
 
 #[derive(Deserialize)]
@@ -39,6 +39,6 @@ pub struct ChainConfig {
 pub struct Config {
     pub db: DbConfig,
     pub update_schedule: String,
-    pub reorg_offset: i32,
+    pub resolver_url: String,
     pub chains: HashMap<i32, ChainConfig>,
 }

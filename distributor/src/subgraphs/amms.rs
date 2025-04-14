@@ -2,65 +2,45 @@ pub mod croc;
 pub mod curve;
 
 use chrono::NaiveDateTime;
-use metrom_commons::types::amm_pool_id::AmmPoolId;
-
-use crate::types::{
-    positions::{
-        ConcentratedLiquidityAmmPool, ConcentratedLiquidityAmmPoolPosition,
-        FullRangeLiquidityAmmPool, FullRangeLiquidityAmmPoolPosition,
+use metrom_commons::{
+    subgraphs::amms::CampaignsProcessingAmmSubgraphClient,
+    types::{
+        amm_pool_id::AmmPoolId,
+        positions::{ConcentratedAmmPoolLiquidityPosition, FullRangeAmmPoolLiquidityPosition},
+        updates::{ConcentratedAmmPoolUpdateEvent, FullRangeAmmPoolUpdateEvent},
     },
-    updates::{AmmPoolSwap, ConcentratedLiquidityAmmPoolUpdate, FullRangeLiquidityAmmPoolUpdate},
 };
 
-#[cfg_attr(test, mockall::automock)]
-#[async_trait::async_trait]
-pub trait ConcentratedLiquidityAmmSubgraphClient: Sync + Send + 'static {
-    async fn fetch_amm_pool_and_positions_at_block(
-        &self,
-        block_number: i64,
-        campaign_start_timestamp: NaiveDateTime,
-        pool_id: AmmPoolId,
-    ) -> Result<
-        (
-            ConcentratedLiquidityAmmPool,
-            Vec<ConcentratedLiquidityAmmPoolPosition>,
-        ),
-        Box<dyn std::error::Error + Sync + Send>,
-    >;
+use crate::types::{
+    positions::{ConcentratedLiquidityAmmPool, FullRangeLiquidityAmmPool},
+    updates::AmmPoolSwap,
+};
 
-    async fn fetch_amm_pool_updates_in_range(
+#[async_trait::async_trait]
+pub trait ConcentratedLiquidityAmmSubgraphClientExt:
+    CampaignsProcessingAmmSubgraphClient<
+    ConcentratedAmmPoolLiquidityPosition,
+    ConcentratedAmmPoolUpdateEvent,
+>
+{
+    async fn fetch_amm_pool_at_block(
         &self,
-        from: NaiveDateTime,
-        to: NaiveDateTime,
         pool_id: AmmPoolId,
-    ) -> Result<Vec<ConcentratedLiquidityAmmPoolUpdate>, Box<dyn std::error::Error + Sync + Send>>;
+        block_number: i64,
+    ) -> anyhow::Result<ConcentratedLiquidityAmmPool>;
 }
 
-#[cfg_attr(test, mockall::automock)]
 #[async_trait::async_trait]
-pub trait FullRangeLiquidityAmmSubgraphClient: Sync + Send + 'static {
-    async fn fetch_amm_pool_and_positions_at_block(
+pub trait FullRangeLiquidityAmmSubgraphClientExt:
+    CampaignsProcessingAmmSubgraphClient<FullRangeAmmPoolLiquidityPosition, FullRangeAmmPoolUpdateEvent>
+{
+    async fn fetch_amm_pool_at_block(
         &self,
+        pool_id: AmmPoolId,
         block_number: i64,
-        campaign_start_timestamp: NaiveDateTime,
-        pool_id: AmmPoolId,
-    ) -> Result<
-        (
-            FullRangeLiquidityAmmPool,
-            Vec<FullRangeLiquidityAmmPoolPosition>,
-        ),
-        Box<dyn std::error::Error + Sync + Send>,
-    >;
-
-    async fn fetch_amm_pool_updates_in_range(
-        &self,
-        from: NaiveDateTime,
-        to: NaiveDateTime,
-        pool_id: AmmPoolId,
-    ) -> Result<Vec<FullRangeLiquidityAmmPoolUpdate>, Box<dyn std::error::Error + Sync + Send>>;
+    ) -> anyhow::Result<FullRangeLiquidityAmmPool>;
 }
 
-#[cfg_attr(test, mockall::automock)]
 #[async_trait::async_trait]
 pub trait SwapsAmmSubgraphClient: Sync + Send + 'static {
     async fn fetch_swaps_in_range(
@@ -68,5 +48,5 @@ pub trait SwapsAmmSubgraphClient: Sync + Send + 'static {
         from: NaiveDateTime,
         to: NaiveDateTime,
         pool_id: AmmPoolId,
-    ) -> Result<Vec<AmmPoolSwap>, Box<dyn std::error::Error + Sync + Send>>;
+    ) -> anyhow::Result<Vec<AmmPoolSwap>>;
 }

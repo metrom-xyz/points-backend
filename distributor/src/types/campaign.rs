@@ -1,8 +1,9 @@
-    use std::collections::HashMap;
+use std::collections::HashMap;
 
 use alloy::primitives::Address;
 use chrono::NaiveDateTime;
-use metrom_commons::types::{amm::Amm, amm_pool_id::AmmPoolId};
+use commons::SupportedAmm;
+use metrom_commons::types::amm_pool_id::AmmPoolId;
 use serde::Deserialize;
 
 use super::positions::{
@@ -17,14 +18,14 @@ pub struct LiquityCollateralTarget {
 
 #[derive(Debug, Deserialize)]
 pub struct AmmPoolLiquidityTarget {
-    pub amm: Amm,
+    pub amm: SupportedAmm,
     pub dex: String,
     pub pool_id: AmmPoolId,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct AmmPoolNetSwapVolumeTarget {
-    pub amm: Amm,
+    pub amm: SupportedAmm,
     pub dex: String,
     pub pool_id: AmmPoolId,
     pub token_address: Address,

@@ -2,7 +2,7 @@ db:
   connection_string: postgresql://user:password@localhost:5432/liquity-v2-distributor
   # ca_certificate_path: /foo/bar
 update_schedule: "*/30 * * * * *"
-reorg_offset: 10
+resolver_url: http://foo.bar
 chains:
   11155111:
     subgraph_urls:

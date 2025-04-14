@@ -2,9 +2,7 @@ use alloy::primitives::{Address, Bytes, U256};
 use chrono::NaiveDateTime;
 use ruint::FromUintError;
 
-use crate::utils::{
-    concentrated_amm_pool_position_weight, full_range_amm_pool_position_weight, HumanizeAmountError,
-};
+use crate::utils::{concentrated_amm_pool_position_weight, full_range_amm_pool_position_weight};
 
 pub trait BasePositionExt<E> {
     fn base_mut(&mut self) -> &mut BasePosition;
@@ -62,7 +60,7 @@ impl ConcentratedLiquidityAmmPoolPosition {
         lower_tick: i32,
         upper_tick: i32,
         liquidity: U256,
-    ) -> Result<Self, HumanizeAmountError> {
+    ) -> anyhow::Result<Self> {
         let mut position = Self {
             base: BasePosition {
                 id,

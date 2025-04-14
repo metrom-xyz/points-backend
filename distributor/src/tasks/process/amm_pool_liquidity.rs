@@ -1,148 +1,132 @@
 use std::{collections::hash_map::Entry, sync::Arc};
 
-use alloy::primitives::{BigIntConversionError, I256, U256};
+use alloy::primitives::U256;
+use anyhow::Context;
 use chrono::NaiveDateTime;
-use metrom_commons::types::{amm::Amm, amm_pool_id::AmmPoolId, LightBlock};
-use ruint::FromUintError;
-use thiserror::Error;
+use commons::{AmmLiquidityType, SupportedAmm};
+use metrom_commons::types::{
+    amm_pool_id::AmmPoolId,
+    updates::{ConcentratedAmmPoolUpdateEvent, FullRangeAmmPoolUpdateEvent},
+    LightBlock,
+};
+use tokio::try_join;
 
 use crate::{
-    amms_registry::{AmmsRegistry, AmmsRegistryError},
-    db::ReadDbError,
     distributor::Distributor,
+    protocols_subgraph_registry::ProtocolsSubgraphRegistry,
+    subgraphs::amms::{
+        ConcentratedLiquidityAmmSubgraphClientExt, FullRangeLiquidityAmmSubgraphClientExt,
+    },
     types::{
         campaign::{Campaign, ProcessedCampaign},
         positions::{ConcentratedLiquidityAmmPoolPosition, FullRangeLiquidityAmmPoolPosition},
-        updates::{
-            ConcentratedLiquidityAmmPoolUpdatePayload, FullRangeLiquidityAmmPoolUpdatePayload,
-        },
     },
-    utils::{
-        concentrated_amm_pool_position_weight, full_range_amm_pool_position_weight,
-        HumanizeAmountError,
-    },
+    utils::{concentrated_amm_pool_position_weight, full_range_amm_pool_position_weight},
 };
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
 
-#[derive(Error, Debug)]
-pub enum ProcessAmmPoolLiquidityCampaignError {
-    #[error("AMM {0} is not supported")]
-    UnsupportedAmm(Amm),
-    #[error("Could not get AMM subgraph client from registry")]
-    UnsupportedDex(#[source] AmmsRegistryError),
-    #[error("Could not fetch initial AMM pool state and positions for campaign with id {0}")]
-    FetchInitialPoolAndPositions(#[source] Box<dyn std::error::Error + Sync + Send>),
-    #[error("Could not fetch AMM pool state and positions for campaign with id {0}")]
-    GetPoolAndPositions(#[source] ReadDbError),
-    #[error("Could not get weight for concentrated liquidity position with id {0}")]
-    GetConcentratedWeight(#[source] HumanizeAmountError),
-    #[error("Could not get weight for full range liquidity position with id {0}")]
-    GetFullRangeWeight(#[source] FromUintError<i32>),
-    #[error("Could not fetch and process the campaign's debt updates")]
-    FetchUpdatesInRange(#[source] Box<dyn std::error::Error + Sync + Send>),
-    #[error("Invalid delta {0}")]
-    InvalidDelta(I256, #[source] BigIntConversionError),
-    #[error("Tried to burn from non existing position")]
-    NegativeRemoval(#[source] BigIntConversionError),
-    #[error("Tried to burn more than allowed on position")]
-    RemoveMoreThanAllowed,
-}
-
 #[allow(clippy::too_many_arguments)]
 pub async fn process_amm_pool_liquidity_campaign(
     db: Arc<Db>,
-    amms_registry: Arc<AmmsRegistry>,
+    protocols_subgraph_registry: Arc<ProtocolsSubgraphRegistry>,
     campaign: &Campaign,
     activation_block: Option<LightBlock>,
     from: NaiveDateTime,
     to: NaiveDateTime,
-    amm: Amm,
+    amm: SupportedAmm,
     dex: &String,
     pool_id: AmmPoolId,
-) -> Result<ProcessedCampaign, ProcessAmmPoolLiquidityCampaignError> {
-    match amm {
-        Amm::Croc => {
+) -> anyhow::Result<ProcessedCampaign> {
+    match amm.liquidity_type() {
+        AmmLiquidityType::Concentrated => {
             process_concentrated_amm_pool_liquidity_campaign(
                 db.clone(),
-                amms_registry.clone(),
+                protocols_subgraph_registry
+                    .try_get_concentrated_liquidity(&dex)
+                    .with_context(|| format!("No Croc subgraph client for dex {dex}"))?,
                 campaign,
                 activation_block,
                 from,
                 to,
-                amm,
-                dex,
                 pool_id,
             )
             .await
         }
-        Amm::Curve => {
+        AmmLiquidityType::FullRange => {
             process_full_range_amm_pool_liquidity_campaign(
                 db.clone(),
-                amms_registry.clone(),
+                protocols_subgraph_registry
+                    .try_get_full_range_liquidity(&dex)
+                    .with_context(|| format!("No Curve subgraph client for dex {dex}"))?,
                 campaign,
                 activation_block,
                 from,
                 to,
-                amm,
-                dex,
                 pool_id,
             )
             .await
         }
-        other => Err(ProcessAmmPoolLiquidityCampaignError::UnsupportedAmm(other)),
     }
 }
 
 #[allow(clippy::too_many_arguments)]
 pub async fn process_concentrated_amm_pool_liquidity_campaign(
     db: Arc<Db>,
-    amms_registry: Arc<AmmsRegistry>,
+    amm_subgraph_client: &dyn ConcentratedLiquidityAmmSubgraphClientExt,
     campaign: &Campaign,
     activation_block: Option<LightBlock>,
     from: NaiveDateTime,
     to: NaiveDateTime,
-    amm: Amm,
-    dex: &String,
     pool_id: AmmPoolId,
-) -> Result<ProcessedCampaign, ProcessAmmPoolLiquidityCampaignError> {
-    let amm_subgraph_client = amms_registry
-        .try_get_concentrated(dex, amm)
-        .map_err(ProcessAmmPoolLiquidityCampaignError::UnsupportedDex)?;
-
+) -> anyhow::Result<ProcessedCampaign> {
     let (amm_pool, positions) = if let Some(activation_block) = activation_block {
-        amm_subgraph_client
-            .fetch_amm_pool_and_positions_at_block(activation_block.number, campaign.from, pool_id)
-            .await
-            .map_err(ProcessAmmPoolLiquidityCampaignError::FetchInitialPoolAndPositions)?
+        let (amm_pool, raw_positions) = try_join!(
+            amm_subgraph_client.fetch_amm_pool_at_block(pool_id, activation_block.number),
+            amm_subgraph_client.fetch_initial_campaign_positions(activation_block.number, pool_id)
+        )?;
+
+        let mut positions = vec![];
+        for raw_position in raw_positions.into_iter() {
+            positions.push(ConcentratedLiquidityAmmPoolPosition::new_without_usd_value(
+                &amm_pool,
+                raw_position.id,
+                raw_position.owner,
+                campaign.from,
+                raw_position.lower_tick,
+                raw_position.upper_tick,
+                raw_position.liquidity,
+            )?);
+        }
+
+        (amm_pool, positions)
     } else {
         db.get_campaign_concentrated_liquidity_amm_pool_and_positions(
             campaign.chain_id,
             campaign.id,
         )
-        .await
-        .map_err(ProcessAmmPoolLiquidityCampaignError::GetPoolAndPositions)?
+        .await?
     };
 
     let mut distributor =
         Distributor::from_concentrated_liquidity_amm_pool_positions(campaign, amm_pool, positions);
 
     let updates = amm_subgraph_client
-        .fetch_amm_pool_updates_in_range(from, to, pool_id)
-        .await
-        .map_err(ProcessAmmPoolLiquidityCampaignError::FetchUpdatesInRange)?;
+        .fetch_pool_updates_in_range(pool_id, from, to)
+        .await?;
 
     for update in updates.into_iter() {
         distributor.distribute_points(update.timestamp);
 
-        match update.payload {
-            ConcentratedLiquidityAmmPoolUpdatePayload::Liquidity {
+        match update.event {
+            ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                 position_id,
                 owner,
                 lower_tick,
                 upper_tick,
                 delta,
+                ..
             } => {
                 let (position, amm_pool) =
                     distributor.position_by_id_with_extra_data_mut(position_id.clone());
@@ -153,23 +137,25 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
 
                         let previous_weight = position.base.weight;
 
-                        let absolute_delta: U256 = delta.abs().try_into().map_err(|err| {
-                            ProcessAmmPoolLiquidityCampaignError::InvalidDelta(delta, err)
-                        })?;
+                        let absolute_delta: U256 = delta
+                            .abs()
+                            .try_into()
+                            .with_context(|| format!("Invalid delta {delta}"))?;
 
                         if delta.is_negative() {
                             position.liquidity =
-                                position.liquidity.checked_sub(absolute_delta).ok_or(
-                                    ProcessAmmPoolLiquidityCampaignError::RemoveMoreThanAllowed,
-                                )?;
+                                position.liquidity.checked_sub(absolute_delta).with_context(|| format!(
+                                    "Removed more than allowed on position owned by {} (has {}, removed {})",
+                                    owner,
+                                    position.liquidity,
+                                    absolute_delta
+                                ))?;
                         } else {
                             position.liquidity += absolute_delta;
                         }
 
-                        position.base.weight = concentrated_amm_pool_position_weight(
-                            position, amm_pool,
-                        )
-                        .map_err(ProcessAmmPoolLiquidityCampaignError::GetConcentratedWeight)?;
+                        position.base.weight =
+                            concentrated_amm_pool_position_weight(position, amm_pool)?;
 
                         if previous_weight == 0.0 && position.base.weight > 0.0 {
                             // the position is now ready to accrue points
@@ -181,32 +167,27 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
                         }
                     }
                     Entry::Vacant(entry) => {
-                        let resolved_delta: U256 = delta
-                            .try_into()
-                            .map_err(ProcessAmmPoolLiquidityCampaignError::NegativeRemoval)?;
+                        let resolved_delta: U256 = delta.try_into().context("Negative removal")?;
 
-                        entry.insert(
-                            ConcentratedLiquidityAmmPoolPosition::new_without_usd_value(
-                                amm_pool,
-                                position_id,
-                                owner,
-                                update.timestamp,
-                                lower_tick,
-                                upper_tick,
-                                resolved_delta,
-                            )
-                            .map_err(ProcessAmmPoolLiquidityCampaignError::GetConcentratedWeight)?,
-                        );
+                        entry.insert(ConcentratedLiquidityAmmPoolPosition::new_without_usd_value(
+                            amm_pool,
+                            position_id,
+                            owner,
+                            update.timestamp,
+                            lower_tick,
+                            upper_tick,
+                            resolved_delta,
+                        )?);
                     }
                 };
             }
-            ConcentratedLiquidityAmmPoolUpdatePayload::Transfer { position_id, to } => {
+            ConcentratedAmmPoolUpdateEvent::LiquidityTransfer { position_id, to } => {
                 let (position, _) = distributor.position_by_id_with_extra_data_mut(position_id);
                 if let Entry::Occupied(entry) = position {
                     entry.into_mut().base.owner = to;
                 }
             }
-            ConcentratedLiquidityAmmPoolUpdatePayload::Tick(new_tick) => {
+            ConcentratedAmmPoolUpdateEvent::TickChange(new_tick) => {
                 distributor.extra_data_mut().tick = new_tick
             }
         }
@@ -227,43 +208,47 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
 #[allow(clippy::too_many_arguments)]
 pub async fn process_full_range_amm_pool_liquidity_campaign(
     db: Arc<Db>,
-    amms_registry: Arc<AmmsRegistry>,
+    amm_subgraph_client: &dyn FullRangeLiquidityAmmSubgraphClientExt,
     campaign: &Campaign,
     activation_block: Option<LightBlock>,
     from: NaiveDateTime,
     to: NaiveDateTime,
-    amm: Amm,
-    dex: &String,
     pool_id: AmmPoolId,
-) -> Result<ProcessedCampaign, ProcessAmmPoolLiquidityCampaignError> {
-    let amm_subgraph_client = amms_registry
-        .try_get_full_range(dex, amm)
-        .map_err(ProcessAmmPoolLiquidityCampaignError::UnsupportedDex)?;
-
+) -> anyhow::Result<ProcessedCampaign> {
     let (amm_pool, positions) = if let Some(activation_block) = activation_block {
-        amm_subgraph_client
-            .fetch_amm_pool_and_positions_at_block(activation_block.number, campaign.from, pool_id)
-            .await
-            .map_err(ProcessAmmPoolLiquidityCampaignError::FetchInitialPoolAndPositions)?
+        let (amm_pool, raw_positions) = try_join!(
+            amm_subgraph_client.fetch_amm_pool_at_block(pool_id, activation_block.number),
+            amm_subgraph_client.fetch_initial_campaign_positions(activation_block.number, pool_id)
+        )?;
+
+        let mut positions = vec![];
+        for raw_position in raw_positions.into_iter() {
+            positions.push(FullRangeLiquidityAmmPoolPosition::new_without_usd_value(
+                &amm_pool,
+                raw_position.owner,
+                campaign.from,
+                raw_position.liquidity,
+            )?);
+        }
+
+        (amm_pool, positions)
     } else {
         db.get_campaign_full_range_liquidity_amm_pool_and_positions(campaign.chain_id, campaign.id)
-            .await
-            .map_err(ProcessAmmPoolLiquidityCampaignError::GetPoolAndPositions)?
+            .await?
     };
 
     let mut distributor =
         Distributor::from_full_range_liquidity_amm_pool_positions(campaign, amm_pool, positions);
 
     let updates = amm_subgraph_client
-        .fetch_amm_pool_updates_in_range(from, to, pool_id)
-        .await
-        .map_err(ProcessAmmPoolLiquidityCampaignError::FetchUpdatesInRange)?;
+        .fetch_pool_updates_in_range(pool_id, from, to)
+        .await?;
 
     for update in updates.into_iter() {
         distributor.distribute_points(update.timestamp);
 
-        match update.payload {
-            FullRangeLiquidityAmmPoolUpdatePayload::Liquidity { owner, delta } => {
+        match update.event {
+            FullRangeAmmPoolUpdateEvent::LiquidityChange { owner, delta } => {
                 let (position, amm_pool) =
                     distributor.position_by_id_with_extra_data_mut(owner.0.into());
 
@@ -273,23 +258,25 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
 
                         let previous_weight = position.base.weight;
 
-                        let absolute_delta: U256 = delta.abs().try_into().map_err(|err| {
-                            ProcessAmmPoolLiquidityCampaignError::InvalidDelta(delta, err)
-                        })?;
+                        let absolute_delta: U256 = delta
+                            .abs()
+                            .try_into()
+                            .with_context(|| format!("Invalid delta {delta}"))?;
 
                         if delta.is_negative() {
                             position.liquidity =
-                                position.liquidity.checked_sub(absolute_delta).ok_or(
-                                    ProcessAmmPoolLiquidityCampaignError::RemoveMoreThanAllowed,
-                                )?;
+                                position.liquidity.checked_sub(absolute_delta).with_context(|| format!(
+                                    "Removed more than allowed on position owned by {} (has {}, removed {})",
+                                    owner,
+                                    position.liquidity,
+                                    absolute_delta
+                                ))?;
                         } else {
                             position.liquidity += absolute_delta;
                         }
 
-                        position.base.weight = full_range_amm_pool_position_weight(
-                            position, amm_pool,
-                        )
-                        .map_err(ProcessAmmPoolLiquidityCampaignError::GetFullRangeWeight)?;
+                        position.base.weight =
+                            full_range_amm_pool_position_weight(position, amm_pool)?;
 
                         if previous_weight == 0.0 && position.base.weight > 0.0 {
                             // the position is now ready to accrue points
@@ -301,23 +288,18 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
                         }
                     }
                     Entry::Vacant(entry) => {
-                        let resolved_delta: U256 = delta
-                            .try_into()
-                            .map_err(ProcessAmmPoolLiquidityCampaignError::NegativeRemoval)?;
+                        let resolved_delta: U256 = delta.try_into().context("Negative removal")?;
 
-                        entry.insert(
-                            FullRangeLiquidityAmmPoolPosition::new_without_usd_value(
-                                amm_pool,
-                                owner,
-                                update.timestamp,
-                                resolved_delta,
-                            )
-                            .map_err(ProcessAmmPoolLiquidityCampaignError::GetFullRangeWeight)?,
-                        );
+                        entry.insert(FullRangeLiquidityAmmPoolPosition::new_without_usd_value(
+                            amm_pool,
+                            owner,
+                            update.timestamp,
+                            resolved_delta,
+                        )?);
                     }
                 };
             }
-            FullRangeLiquidityAmmPoolUpdatePayload::Transfer { from, to, amount } => {
+            FullRangeAmmPoolUpdateEvent::LiquidityTransfer { from, to, amount } => {
                 let (from_position, _) =
                     distributor.position_by_id_with_extra_data_mut(from.0.into());
                 if let Entry::Occupied(entry) = from_position {
@@ -327,17 +309,12 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
                         distributor.position_by_id_with_extra_data_mut(to.0.into());
                     match to_position {
                         Entry::Vacant(entry) => {
-                            entry.insert(
-                                FullRangeLiquidityAmmPoolPosition::new_without_usd_value(
-                                    amm_pool,
-                                    to,
-                                    update.timestamp,
-                                    amount,
-                                )
-                                .map_err(
-                                    ProcessAmmPoolLiquidityCampaignError::GetFullRangeWeight,
-                                )?,
-                            );
+                            entry.insert(FullRangeLiquidityAmmPoolPosition::new_without_usd_value(
+                                amm_pool,
+                                to,
+                                update.timestamp,
+                                amount,
+                            )?);
                         }
                         Entry::Occupied(entry) => {
                             entry.into_mut().liquidity += amount;
@@ -372,7 +349,7 @@ mod test {
     };
 
     #[cfg_attr(test, mockall_double::double)]
-    use crate::subgraphs::amms::ConcentratedLiquidityAmmSubgraphClient;
+    use crate::subgraphs::amms::croc::CrocSubgraphClient;
 
     macro_rules! test_concentrated_liquidity_scenario {
         ({
@@ -440,20 +417,23 @@ mod test {
                 .return_once(move |_, _| Ok((amm_pool, positions)));
 
             let pool_id = AmmPoolId::B256(alloy::primitives::B256::random());
-            let mut amm_subgraph_client = ConcentratedLiquidityAmmSubgraphClient::default();
-            amm_subgraph_client.expect_fetch_amm_pool_updates_in_range()
+            let mut amm_subgraph_client = CrocSubgraphClient::default();
+            amm_subgraph_client.expect_fetch_pool_updates_in_range()
                 .times(1)
-                .withf(move |arg_from, arg_to, _| {
+                .withf(move |_, arg_from, arg_to| {
                     assert_eq!(*arg_from, from);
                     assert_eq!(*arg_to, to);
                     true
                 })
                 .return_once(move |_, _, _| Ok(vec![$($update),*]));
 
-            let mut amms_registry = AmmsRegistry::default();
+            let mut amms_registry = ProtocolsSubgraphRegistry::default();
             let dex: String = "foo".into();
-            let amm = Amm::Croc;
-            amms_registry.add_concentrated(dex.clone(), amm, Box::new(amm_subgraph_client));
+            let amm = SupportedAmm::Croc;
+            amms_registry.add_mocked_concentrated_liquidity_amm(
+                dex.clone(),
+                Box::new(amm_subgraph_client)
+            ).unwrap();
 
             let mut processed = process_amm_pool_liquidity_campaign(
                 Arc::new(db),

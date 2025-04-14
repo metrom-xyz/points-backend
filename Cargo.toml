@@ -1,9 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["api", "distributor"]
+members = ["api", "commons", "distributor"]
 
 [workspace.package]
-rust-version = "1.84.0"
+rust-version = "1.86.0"
 
 [profile.release]
 codegen-units = 1
