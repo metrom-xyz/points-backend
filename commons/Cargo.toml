@@ -6,7 +6,7 @@ rust-version.workspace = true
 
 [dependencies]
 alloy = "0.11.0"
+anyhow = "1.0.98"
 postgres-types = "0.2.9"
 serde = { version = "1.0.217", features = ["derive"] }
-thiserror = "2.0.12"
 utoipa = "5.3.1"

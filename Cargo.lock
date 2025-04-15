@@ -1286,7 +1286,6 @@ dependencies = [
  "metrom-commons",
  "serde",
  "serde_json",
- "thiserror 2.0.12",
  "tokio",
  "tokio-postgres",
  "tracing",
@@ -1700,9 +1699,9 @@ name = "commons"
 version = "0.1.0"
 dependencies = [
  "alloy 0.11.1",
+ "anyhow",
  "postgres-types",
  "serde",
- "thiserror 2.0.12",
  "utoipa",
 ]
 

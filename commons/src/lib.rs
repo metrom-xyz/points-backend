@@ -2,7 +2,6 @@ use std::{fmt::Display, str::FromStr};
 
 use postgres_types::{FromSql, ToSql};
 use serde::{Deserialize, Serialize};
-use thiserror::Error;
 use utoipa::ToSchema;
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, Hash, PartialEq, Eq, ToSchema)]
@@ -28,20 +27,14 @@ impl SupportedAmm {
     }
 }
 
-#[derive(Error, Debug)]
-pub enum SupportedAmmFromStringError {
-    #[error("String {0} cannot be converted to a valid AMM")]
-    Invalid(String),
-}
-
 impl FromStr for SupportedAmm {
-    type Err = SupportedAmmFromStringError;
+    type Err = anyhow::Error;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
             "croc" => Ok(Self::Croc),
             "curve" => Ok(Self::Curve),
-            _ => Err(SupportedAmmFromStringError::Invalid(value.to_string())),
+            _ => anyhow::bail!("String {value} cannot be converted to a valid AMM"),
         }
     }
 }

@@ -49,15 +49,23 @@ pub async fn start() {
         .map(move || db.clone())
         .and(warp::any().map(move || config.brand.slug.clone()));
 
-    let v1_filter = global_filter.and(warp::get()).and(warp::path("v1"));
+    let v1_filter = global_filter
+        .and(warp::get())
+        .and(warp::path("api"))
+        .and(warp::path("v1"));
 
     let get_points = v1_filter
         .clone()
+        .and(warp::path!("points" / "leaderboard"))
+        .and(warp::query::<routes::v1::points::GetLeaderboardQuery>())
+        .and_then(routes::v1::points::get_leaderboard)
+        .with(trace_route_success("/api/v1/points/leaderboard"));
+
+    let get_leaderboard = v1_filter
+        .clone()
         .and(warp::path!("points" / Address))
         .and_then(routes::v1::points::get_points)
-        .with(trace_route_success(
-            "/api/v1/{chainId}/{brand}/points/{user}",
-        ));
+        .with(trace_route_success("/api/v1/points/{user}"));
 
     let cors = warp::cors()
         .allow_any_origin()
@@ -69,6 +77,7 @@ pub async fn start() {
         get_swagger_json
             .or(get_swagger_ui)
             .or(get_points)
+            .or(get_leaderboard)
             .recover(handle_rejection)
             .with(cors),
     )
