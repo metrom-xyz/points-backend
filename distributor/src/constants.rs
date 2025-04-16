@@ -14,9 +14,11 @@ pub static BIPS_SCALE: U256 = ruint::uint!(10_000_U256);
 
 // microservice related (timeouts, rps etc)
 
+pub const RESOLVER_TIMEOUT: Duration = Duration::from_secs(30);
+
 pub const SUBGRAPH_TIMEOUT: Duration = Duration::from_secs(30);
 pub const SUBGRAPH_MAX_RPS: u32 = 3;
-pub const SUBGRAPH_PAGE_SIZE: i32 = 200;
+pub const SUBGRAPH_PAGE_SIZE: usize = 200;
 
 // db related
 

@@ -1,82 +1,82 @@
-use std::{
-    collections::{hash_map::Entry, HashMap},
-    sync::Arc,
-};
+use std::{collections::hash_map::Entry, sync::Arc};
 
 use alloy::primitives::Address;
+use anyhow::Context;
 use chrono::NaiveDateTime;
-use metrom_commons::types::LightBlock;
-use thiserror::Error;
+use metrom_commons::{
+    types::{updates::LiquityV2MintedDebtUpdateEvent, LightBlock},
+    utils::{humanize_i256, humanize_u256},
+};
 
 use crate::{
-    db::ReadDbError,
     distributor::BasePositionsDistributor,
-    subgraphs::liquity_v2::LiquityV2SubgraphClientError,
+    protocols_subgraph_registry::ProtocolsSubgraphRegistry,
     types::{
         campaign::{Campaign, CampaignTarget, LiquityCollateralTarget, ProcessedCampaign},
         positions::BasePosition,
-        updates::DebtUpdatePayload,
     },
 };
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::{db::Db, subgraphs::liquity_v2::LiquityV2SubgraphClient};
 
-#[derive(Error, Debug)]
-pub enum ProcessBaseCampaignError {
-    #[error("Could not find subgraph client for brand {0} for campaign with id {1}")]
-    InvalidBrand(String, i32),
-    #[error("Could not fetch initial positions for campaign with id {0}")]
-    FetchInitialPositions(LiquityV2SubgraphClientError),
-    #[error("Could not fetch positions for campaign with id {0}")]
-    GetPositions(ReadDbError),
-    #[error("Could not fetch and process the campaign's debt updates")]
-    FetchAndProcessDebtUpdates(#[source] FetchAndProcessDebtUpdates),
-    #[error("Could not fetch and process the campaign's stability pool updates")]
-    FetchAndProcessStabilityPoolUpdates(#[source] FetchAndProcessStabilityPoolUpdates),
-}
-
 pub async fn process_base_campaign(
     db: Arc<Db>,
-    liquity_v2_registry: Arc<HashMap<String, LiquityV2SubgraphClient>>,
+    protocols_subgraph_registry: Arc<ProtocolsSubgraphRegistry>,
     campaign: &Campaign,
     activation_block: Option<LightBlock>,
     from: NaiveDateTime,
     to: NaiveDateTime,
     target: &LiquityCollateralTarget,
-) -> Result<ProcessedCampaign, ProcessBaseCampaignError> {
-    let subgraph_client =
-        liquity_v2_registry
-            .get(&campaign.brand)
-            .ok_or(ProcessBaseCampaignError::InvalidBrand(
-                campaign.brand.clone(),
-                campaign.id,
-            ))?;
+) -> anyhow::Result<ProcessedCampaign> {
+    let subgraph_client = protocols_subgraph_registry.try_get_liquity_v2(&campaign.brand)?;
 
     let positions = if let Some(activation_block) = activation_block {
-        if let CampaignTarget::Debt(_) = campaign.target {
+        let positions = if let CampaignTarget::Debt(_) = campaign.target {
             subgraph_client
-                .fetch_debt_positions_at_block(
-                    activation_block.number,
-                    campaign.from,
-                    target.collateral,
-                )
+                .fetch_minted_debt_positions_at_block(activation_block.number, target.collateral)
                 .await
-                .map_err(ProcessBaseCampaignError::FetchInitialPositions)?
+                .with_context(|| {
+                    format!(
+                        "Could not fetch minted debt positions for collateral {} at block {}",
+                        target.collateral, activation_block.number
+                    )
+                })?
         } else {
             subgraph_client
-                .fetch_stability_pool_positions_at_block(
-                    activation_block.number,
-                    campaign.from,
-                    target.collateral,
-                )
+                .fetch_stability_pool_positions_at_block(activation_block.number, target.collateral)
                 .await
-                .map_err(ProcessBaseCampaignError::FetchInitialPositions)?
+                .with_context(|| {
+                    format!(
+                        "Could not fetch stability pool positions for collateral {} at block {}",
+                        target.collateral, activation_block.number
+                    )
+                })?
+        };
+
+        let mut out = vec![];
+        for position in positions.into_iter() {
+            let weight = humanize_u256(position.debt, 18)?;
+
+            out.push(BasePosition {
+                id: position.id,
+                owner: position.owner,
+                last_accrued_at: campaign.from,
+                weight,
+                minimum_weight: weight,
+            });
         }
+
+        out
     } else {
         db.get_campaign_base_positions(campaign.chain_id, campaign.id)
             .await
-            .map_err(ProcessBaseCampaignError::GetPositions)?
+            .with_context(|| {
+                format!(
+                    "Could not get base positions for campaign with id {} in chain with id {}",
+                    campaign.id, campaign.chain_id
+                )
+            })?
     };
 
     let mut distributor = BasePositionsDistributor::from_base_positions(campaign, positions, false);
@@ -90,7 +90,7 @@ pub async fn process_base_campaign(
             &mut distributor,
         )
         .await
-        .map_err(ProcessBaseCampaignError::FetchAndProcessDebtUpdates)?;
+        .context("Could not fetch and process the campaign's debt updates")?;
     } else {
         fetch_and_process_stability_pool_updates(
             subgraph_client,
@@ -100,7 +100,7 @@ pub async fn process_base_campaign(
             &mut distributor,
         )
         .await
-        .map_err(ProcessBaseCampaignError::FetchAndProcessStabilityPoolUpdates)?;
+        .context("Could not fetch and process the campaign's stability pool updates")?;
     }
 
     let (_, updated_debt_positions, distributions) = distributor.finalize(to);
@@ -115,34 +115,31 @@ pub async fn process_base_campaign(
     })
 }
 
-#[derive(Error, Debug)]
-pub enum FetchAndProcessDebtUpdates {
-    #[error("Could not fetch the on-chain debt updates in range")]
-    FetchUpdatesInRange(#[source] LiquityV2SubgraphClientError),
-    #[error("The provided delta causes the position's weight to become negative")]
-    NegativeDebtUpdate,
-    #[error("A position was seemingly created with a negative debt")]
-    NegativeBasePosition,
-}
-
 async fn fetch_and_process_debt_updates(
     liquity_v2_subgraph_client: &LiquityV2SubgraphClient,
     from: NaiveDateTime,
     to: NaiveDateTime,
     collateral: Address,
     distributor: &mut BasePositionsDistributor<'_>,
-) -> Result<(), FetchAndProcessDebtUpdates> {
+) -> anyhow::Result<()> {
     let updates = liquity_v2_subgraph_client
-        .fetch_debt_updates_in_range(from, to, collateral)
+        .fetch_minted_debt_updates_in_range(from, to, collateral)
         .await
-        .map_err(FetchAndProcessDebtUpdates::FetchUpdatesInRange)?;
+        .with_context(|| format!("Could not fetch debt updates in range {from} to {to}"))?;
 
     for update in updates.into_iter() {
         distributor.distribute_points(update.timestamp);
 
-        match update.payload {
-            DebtUpdatePayload::Change { owner, delta } => {
-                match distributor.position_by_id_mut(update.position_id.clone()) {
+        match update.event {
+            LiquityV2MintedDebtUpdateEvent::DebtChange {
+                position_id,
+                owner,
+                delta,
+            } => {
+                let delta = humanize_i256(delta, 18)
+                    .context("Could not humanize debt update event's delta")?;
+
+                match distributor.position_by_id_mut(position_id.clone()) {
                     Entry::Occupied(mut entry) => {
                         let position = entry.get_mut();
 
@@ -150,7 +147,7 @@ async fn fetch_and_process_debt_updates(
 
                         position.weight += delta;
                         if position.weight < 0.0 {
-                            return Err(FetchAndProcessDebtUpdates::NegativeDebtUpdate);
+                            anyhow::bail!("Negative debt update");
                         }
 
                         if previous_weight == 0.0 && position.weight > 0.0 {
@@ -164,11 +161,11 @@ async fn fetch_and_process_debt_updates(
                     }
                     Entry::Vacant(entry) => {
                         if delta <= 0.0 {
-                            return Err(FetchAndProcessDebtUpdates::NegativeBasePosition);
+                            anyhow::bail!("Negative debt position created");
                         }
 
                         entry.insert(BasePosition {
-                            id: update.position_id,
+                            id: position_id,
                             owner,
                             last_accrued_at: update.timestamp,
                             weight: delta,
@@ -177,8 +174,8 @@ async fn fetch_and_process_debt_updates(
                     }
                 };
             }
-            DebtUpdatePayload::TroveTransfer { to } => {
-                if let Entry::Occupied(entry) = distributor.position_by_id_mut(update.position_id) {
+            LiquityV2MintedDebtUpdateEvent::TroveTransfer { position_id, to } => {
+                if let Entry::Occupied(entry) = distributor.position_by_id_mut(position_id) {
                     entry.into_mut().owner = to;
                 }
             }
@@ -188,38 +185,33 @@ async fn fetch_and_process_debt_updates(
     Ok(())
 }
 
-#[derive(Error, Debug)]
-pub enum FetchAndProcessStabilityPoolUpdates {
-    #[error("Could not fetch the on-chain debt updates in range")]
-    FetchUpdatesInRange(#[source] LiquityV2SubgraphClientError),
-    #[error("Could not apply delta in update: the weight would become negative")]
-    NegativeStabilityPoolUpdate,
-    #[error("A position was seemingly created with a negative debt")]
-    NegativeStabilityPoolPosition,
-}
-
 async fn fetch_and_process_stability_pool_updates(
     liquity_v2_subgraph_client: &LiquityV2SubgraphClient,
     from: NaiveDateTime,
     to: NaiveDateTime,
     collateral: Address,
     distributor: &mut BasePositionsDistributor<'_>,
-) -> Result<(), FetchAndProcessStabilityPoolUpdates> {
+) -> anyhow::Result<()> {
     let updates = liquity_v2_subgraph_client
         .fetch_stability_pool_updates_in_range(from, to, collateral)
         .await
-        .map_err(FetchAndProcessStabilityPoolUpdates::FetchUpdatesInRange)?;
+        .with_context(|| {
+            format!("Could not fetch stability pool updates in range {from} to {to}")
+        })?;
 
     for update in updates.into_iter() {
-        match distributor.position_by_id_mut(update.position_id.clone()) {
+        let delta = humanize_i256(update.event.delta, 18)
+            .context("Could not humanize debt update event's delta")?;
+
+        match distributor.position_by_id_mut(update.event.position_id.clone()) {
             Entry::Occupied(mut entry) => {
                 let position = entry.get_mut();
 
                 let previous_weight = position.weight;
 
-                position.weight += update.delta;
+                position.weight += delta;
                 if position.weight < 0.0 {
-                    return Err(FetchAndProcessStabilityPoolUpdates::NegativeStabilityPoolUpdate);
+                    anyhow::bail!("Negative debt update");
                 }
 
                 if previous_weight == 0.0 && position.weight > 0.0 {
@@ -232,16 +224,16 @@ async fn fetch_and_process_stability_pool_updates(
                 }
             }
             Entry::Vacant(entry) => {
-                if update.delta <= 0.0 {
-                    return Err(FetchAndProcessStabilityPoolUpdates::NegativeStabilityPoolPosition);
+                if delta <= 0.0 {
+                    anyhow::bail!("Negative debt position created");
                 }
 
                 entry.insert(BasePosition {
-                    id: update.position_id,
-                    owner: update.owner,
+                    id: update.event.position_id,
+                    owner: update.event.owner,
                     last_accrued_at: update.timestamp,
-                    weight: update.delta,
-                    minimum_weight: update.delta,
+                    weight: delta,
+                    minimum_weight: delta,
                 });
             }
         };
@@ -252,18 +244,19 @@ async fn fetch_and_process_stability_pool_updates(
 
 #[cfg(test)]
 mod test {
-    use alloy::primitives::bytes;
+    use alloy::primitives::{bytes, utils::parse_units};
 
-    use crate::{
-        timestamp,
-        types::updates::{DebtUpdate, DebtUpdatePayload, StabilityPoolUpdate},
-    };
+    use crate::timestamp;
 
     use super::*;
 
+    use metrom_commons::types::updates::{
+        LiquityV2MintedDebtUpdateEvent, LiquityV2StabilityPoolUpdateEvent, Update,
+    };
+
     enum MockedUpdates {
-        Debt(Vec<DebtUpdate>),
-        StabilityPool(Vec<StabilityPoolUpdate>),
+        Debt(Vec<Update<LiquityV2MintedDebtUpdateEvent>>),
+        StabilityPool(Vec<Update<LiquityV2StabilityPoolUpdateEvent>>),
     }
 
     macro_rules! test_scenario {
@@ -292,6 +285,7 @@ mod test {
             let from = chrono::DateTime::from_timestamp($campaign_from, 0).unwrap().naive_utc();
             let to = chrono::DateTime::from_timestamp($campaign_to, 0).unwrap().naive_utc();
 
+            #[allow(unused_mut)]
             let mut positions = vec![];
             $(
                 positions.push(BasePosition {
@@ -316,7 +310,7 @@ mod test {
             let mut liquity_v2_subgraph_client = LiquityV2SubgraphClient::default();
             match $updates {
                 MockedUpdates::Debt(updates) => {
-                    liquity_v2_subgraph_client.expect_fetch_debt_updates_in_range()
+                    liquity_v2_subgraph_client.expect_fetch_minted_debt_updates_in_range()
                         .times(1)
                         .withf(move |arg_from, arg_to, arg_collateral| {
                             assert_eq!(*arg_from, from);
@@ -340,12 +334,15 @@ mod test {
             };
 
             let brand: String = "foo".into();
-            let mut liquity_v2s_registry = HashMap::new();
-            liquity_v2s_registry.insert(brand.clone(), liquity_v2_subgraph_client);
+            let mut protocols_subgraph_registry = ProtocolsSubgraphRegistry::default();
+            protocols_subgraph_registry.add_mocked_liquity_v2(
+                brand.clone(),
+                liquity_v2_subgraph_client
+            ).unwrap();
 
             let mut processed = process_base_campaign(
                 Arc::new(db),
-                Arc::new(liquity_v2s_registry),
+                Arc::new(protocols_subgraph_registry),
                 &Campaign {
                     chain_id,
                     id: campaign_id,
@@ -520,12 +517,12 @@ mod test {
             }],
             updates: MockedUpdates::Debt(
                 vec![
-                    DebtUpdate {
-                        position_id: bytes!("0x01"),
+                    Update {
                         timestamp: timestamp!(3),
-                        payload: DebtUpdatePayload::Change {
+                        event: LiquityV2MintedDebtUpdateEvent::DebtChange {
+                            position_id: bytes!("0x01"),
                             owner: position_owner,
-                            delta: -500.0
+                            delta: parse_units("-500", 18).unwrap().into()
                         }
                     }
                 ]
@@ -549,12 +546,12 @@ mod test {
             }],
             updates: MockedUpdates::Debt(
                 vec![
-                    DebtUpdate {
-                        position_id: bytes!("0x01"),
+                    Update {
                         timestamp: timestamp!(3),
-                        payload: DebtUpdatePayload::Change {
+                        event: LiquityV2MintedDebtUpdateEvent::DebtChange {
+                            position_id: bytes!("0x01"),
                             owner: position_owner,
-                            delta: -500.0
+                            delta: parse_units("-500", 18).unwrap().into()
                         }
                     }
                 ]
@@ -578,12 +575,12 @@ mod test {
             }],
             updates: MockedUpdates::Debt(
                 vec![
-                    DebtUpdate {
-                        position_id: bytes!("0x01"),
+                    Update {
                         timestamp: timestamp!(3),
-                        payload: DebtUpdatePayload::Change {
+                        event: LiquityV2MintedDebtUpdateEvent::DebtChange {
+                            position_id: bytes!("0x01"),
                             owner: position_owner,
-                            delta: 500.0
+                            delta: parse_units("500", 18).unwrap().into()
                         }
                     }
                 ]
@@ -607,12 +604,12 @@ mod test {
             }],
             updates: MockedUpdates::Debt(
                 vec![
-                    DebtUpdate {
-                        position_id: bytes!("0x01"),
+                    Update {
                         timestamp: timestamp!(3),
-                        payload: DebtUpdatePayload::Change {
+                        event: LiquityV2MintedDebtUpdateEvent::DebtChange {
+                            position_id: bytes!("0x01"),
                             owner: position_owner,
-                            delta: 500.0
+                            delta: parse_units("500", 18).unwrap().into()
                         }
                     }
                 ]
@@ -636,20 +633,20 @@ mod test {
             }],
             updates: MockedUpdates::Debt(
                 vec![
-                    DebtUpdate {
-                        position_id: bytes!("0x01"),
+                    Update {
                         timestamp: timestamp!(3),
-                        payload: DebtUpdatePayload::Change {
+                        event: LiquityV2MintedDebtUpdateEvent::DebtChange {
+                            position_id: bytes!("0x01"),
                             owner: position_owner,
-                            delta: -500.0
+                            delta: parse_units("-500", 18).unwrap().into()
                         }
                     },
-                    DebtUpdate {
-                        position_id: bytes!("0x01"),
+                    Update {
                         timestamp: timestamp!(7),
-                        payload: DebtUpdatePayload::Change {
+                        event: LiquityV2MintedDebtUpdateEvent::DebtChange {
+                            position_id: bytes!("0x01"),
                             owner: position_owner,
-                            delta: -500.0
+                            delta: parse_units("-500", 18).unwrap().into()
                         }
                     }
                 ]
@@ -668,12 +665,12 @@ mod test {
             positions: [],
             updates: MockedUpdates::Debt(
                 vec![
-                    DebtUpdate {
-                        position_id: bytes!("0x01"),
+                    Update {
                         timestamp: timestamp!(7),
-                        payload: DebtUpdatePayload::Change {
+                        event: LiquityV2MintedDebtUpdateEvent::DebtChange {
+                            position_id: bytes!("0x01"),
                             owner: position_owner,
-                            delta: 500.0
+                            delta: parse_units("500", 18).unwrap().into()
                         }
                     }
                 ]
@@ -692,12 +689,12 @@ mod test {
             positions: [],
             updates: MockedUpdates::Debt(
                 vec![
-                    DebtUpdate {
-                        position_id: bytes!("0x01"),
+                    Update {
                         timestamp: timestamp!(5),
-                        payload: DebtUpdatePayload::Change {
+                        event: LiquityV2MintedDebtUpdateEvent::DebtChange {
+                            position_id: bytes!("0x01"),
                             owner: position_owner,
-                            delta: 500.0
+                            delta: parse_units("500", 18).unwrap().into()
                         }
                     }
                 ]
@@ -721,10 +718,10 @@ mod test {
             }],
             updates: MockedUpdates::Debt(
                 vec![
-                    DebtUpdate {
-                        position_id: bytes!("0x01"),
+                    Update {
                         timestamp: timestamp!(3),
-                        payload: DebtUpdatePayload::TroveTransfer {
+                        event: LiquityV2MintedDebtUpdateEvent::TroveTransfer {
+                            position_id: bytes!("0x01"),
                             to: Address::ZERO
                         }
                     }
@@ -749,20 +746,20 @@ mod test {
             }],
             updates: MockedUpdates::Debt(
                 vec![
-                    DebtUpdate {
-                        position_id: bytes!("0x01"),
+                    Update {
                         timestamp: timestamp!(3),
-                        payload: DebtUpdatePayload::Change {
+                        event: LiquityV2MintedDebtUpdateEvent::DebtChange {
+                            position_id: bytes!("0x01"),
                             owner: position_owner,
-                            delta: -1000.0
+                            delta: parse_units("-1000", 18).unwrap().into()
                         }
                     },
-                    DebtUpdate {
-                        position_id: bytes!("0x01"),
+                    Update {
                         timestamp: timestamp!(14),
-                        payload: DebtUpdatePayload::Change {
+                        event: LiquityV2MintedDebtUpdateEvent::DebtChange {
+                            position_id: bytes!("0x01"),
                             owner: position_owner,
-                            delta: 100.0
+                            delta: parse_units("100", 18).unwrap().into()
                         }
                     }
                 ]
@@ -786,20 +783,20 @@ mod test {
             }],
             updates: MockedUpdates::Debt(
                 vec![
-                    DebtUpdate {
-                        position_id: bytes!("0x01"),
+                    Update {
                         timestamp: timestamp!(3),
-                        payload: DebtUpdatePayload::Change {
+                        event: LiquityV2MintedDebtUpdateEvent::DebtChange {
+                            position_id: bytes!("0x01"),
                             owner: position_owner,
-                            delta: -1000.0
+                            delta: parse_units("-1000", 18).unwrap().into()
                         }
                     },
-                    DebtUpdate {
-                        position_id: bytes!("0x01"),
+                    Update {
                         timestamp: timestamp!(16),
-                        payload: DebtUpdatePayload::Change {
+                        event: LiquityV2MintedDebtUpdateEvent::DebtChange {
+                            position_id: bytes!("0x01"),
                             owner: position_owner,
-                            delta: 100.0
+                            delta: parse_units("100", 18).unwrap().into()
                         }
                     }
                 ]
@@ -929,11 +926,11 @@ mod test {
                 }
             ],
             updates: MockedUpdates::Debt(vec![
-                DebtUpdate {
-                    position_id: bytes!("0x02"),
+                Update {
                     timestamp: timestamp!(7),
-                    payload: DebtUpdatePayload::TroveTransfer {
-                        to: first_owner
+                    event: LiquityV2MintedDebtUpdateEvent::TroveTransfer {
+                        position_id: bytes!("0x02"),
+                        to: first_owner,
                     }
                 }
             ]),

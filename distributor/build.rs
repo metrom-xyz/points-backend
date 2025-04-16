@@ -6,12 +6,12 @@ fn main() {
     cynic_codegen::register_schema("curve-subgraph")
         .from_sdl_file("../subgraphs/amms/curve.graphql")
         .unwrap();
+    
+    cynic_codegen::register_schema("nuri-subgraph")
+        .from_sdl_file("../subgraphs/amms/nuri.graphql")
+        .unwrap();
 
     cynic_codegen::register_schema("liquity-v2-subgraph")
         .from_sdl_file("../subgraphs/liquity-v2.graphql")
-        .unwrap();
-
-    cynic_codegen::register_schema("blocks-subgraph")
-        .from_sdl_file("../subgraphs/blocks.graphql")
         .unwrap();
 }

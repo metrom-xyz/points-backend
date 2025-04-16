@@ -2,13 +2,11 @@ use std::sync::Arc;
 
 use alloy::primitives::Address;
 use chrono::NaiveDateTime;
-use metrom_commons::types::{amm::Amm, amm_pool_id::AmmPoolId};
-use thiserror::Error;
+use metrom_commons::types::amm_pool_id::AmmPoolId;
 
 use crate::{
-    amms_registry::{AmmsRegistry, AmmsRegistryError},
-    db::ReadDbError,
     distributor::Distributor,
+    protocols_subgraph_registry::ProtocolsSubgraphRegistry,
     types::{
         campaign::{Campaign, ProcessedCampaign},
         positions::BasePosition,
@@ -18,45 +16,28 @@ use crate::{
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
 
-#[derive(Error, Debug)]
-pub enum ProcessAmmPoolNetSwapVolumeCampaignError {
-    #[error("Could not get AMM subgraph client from registry")]
-    UnsupportedDex(#[source] AmmsRegistryError),
-    #[error("Could not fetch AMM pool state and positions for campaign with id {0}")]
-    GetPoolAndPositions(#[source] ReadDbError),
-    #[error("Could not fetch and process the campaign's debt updates")]
-    FetchUpdatesInRange(#[source] Box<dyn std::error::Error + Sync + Send>),
-    #[error("The targeted token {0} is not contained in the target pool {1}")]
-    InvalidToken(Address, AmmPoolId),
-}
-
 #[allow(clippy::too_many_arguments)]
 pub async fn process_amm_pool_net_swap_volume_campaign(
     db: Arc<Db>,
-    amms_registry: Arc<AmmsRegistry>,
+    protocols_subgraph_registry: Arc<ProtocolsSubgraphRegistry>,
     campaign: &Campaign,
     from: NaiveDateTime,
     to: NaiveDateTime,
-    amm: Amm,
     dex: &String,
     pool_id: AmmPoolId,
     target_token_address: Address,
-) -> Result<ProcessedCampaign, ProcessAmmPoolNetSwapVolumeCampaignError> {
-    let amm_subgraph_client = amms_registry
-        .try_get_swaps(dex, amm)
-        .map_err(ProcessAmmPoolNetSwapVolumeCampaignError::UnsupportedDex)?;
+) -> anyhow::Result<ProcessedCampaign> {
+    let amm_subgraph_client = protocols_subgraph_registry.try_get_swaps(dex)?;
 
     let positions = db
         .get_campaign_base_positions(campaign.chain_id, campaign.id)
-        .await
-        .map_err(ProcessAmmPoolNetSwapVolumeCampaignError::GetPoolAndPositions)?;
+        .await?;
 
     let mut distributor = Distributor::from_base_positions(campaign, positions, true);
 
     let swaps = amm_subgraph_client
         .fetch_swaps_in_range(from, to, pool_id)
-        .await
-        .map_err(ProcessAmmPoolNetSwapVolumeCampaignError::FetchUpdatesInRange)?;
+        .await?;
 
     for swap in swaps.into_iter() {
         distributor.distribute_points(swap.timestamp);
@@ -68,10 +49,7 @@ pub async fn process_amm_pool_net_swap_volume_campaign(
             // buying the target token here
             swap.amount_out
         } else {
-            return Err(ProcessAmmPoolNetSwapVolumeCampaignError::InvalidToken(
-                target_token_address,
-                pool_id,
-            ));
+            anyhow::bail!("The targeted token {target_token_address} is not contained in the target pool {pool_id}");
         };
 
         let position = distributor
@@ -112,8 +90,10 @@ mod test {
         },
     };
 
+    use commons::SupportedAmm;
+
     #[cfg_attr(test, mockall_double::double)]
-    use crate::subgraphs::amms::SwapsAmmSubgraphClient;
+    use crate::subgraphs::amms::curve::CurveSubgraphClient;
 
     macro_rules! test_scenario {
         ({
@@ -163,7 +143,7 @@ mod test {
                 .return_once(move |_, _| Ok(positions));
 
             let pool_id = AmmPoolId::B256(alloy::primitives::B256::random());
-            let mut amm_subgraph_client = SwapsAmmSubgraphClient::default();
+            let mut amm_subgraph_client = CurveSubgraphClient::default();
             amm_subgraph_client.expect_fetch_swaps_in_range()
                 .times(1)
                 .withf(move |arg_from, arg_to, _| {
@@ -173,12 +153,13 @@ mod test {
                 })
                 .return_once(move |_, _, _| Ok(vec![$($update),*]));
 
-            let mut amms_registry = AmmsRegistry::default();
+            let mut amms_registry = ProtocolsSubgraphRegistry::default();
             let dex: String = "foo".into();
-            let amm = Amm::Croc;
-            amms_registry.add_swaps(dex.clone(), amm, Box::new(amm_subgraph_client));
+            let amm = SupportedAmm::Croc;
+            amms_registry.add_mocked_swaps_amm(dex.clone(), Box::new(amm_subgraph_client)).unwrap();
 
-            let mut processed_campaign = process_amm_pool_net_swap_volume_campaign(
+            #[allow(unused_mut)]
+            let mut _processed_campaign = process_amm_pool_net_swap_volume_campaign(
                 Arc::new(db),
                 Arc::new(amms_registry),
                 &Campaign {
@@ -199,7 +180,6 @@ mod test {
                 },
                 from,
                 to,
-                amm,
                 &dex,
                 pool_id,
                 $campaign_target_token_address
@@ -209,7 +189,7 @@ mod test {
 
             $(
                 assert_eq!(
-                    processed_campaign.point_distributions.remove(&$distribution_account_assertion).unwrap(),
+                    _processed_campaign.point_distributions.remove(&$distribution_account_assertion).unwrap(),
                     $distribution_amount_assertion
                 );
             )*
@@ -305,7 +285,7 @@ mod test {
             ],
             distributions: []
         });
-        
+
         test_scenario!({
             campaign: {
                 from: 0,

@@ -1,25 +1,24 @@
-mod amms_registry;
 mod constants;
 mod db;
 mod distributor;
+mod protocols_subgraph_registry;
 mod subgraphs;
 mod tasks;
 mod types;
 mod utils;
 
-use std::{collections::HashMap, process, sync::Arc};
+use std::{process, sync::Arc};
 
-use amms_registry::AmmsRegistry;
+use constants::RESOLVER_TIMEOUT;
 use futures::{stream::FuturesUnordered, FutureExt, StreamExt};
-use metrom_commons::{cron_scheduler::CronScheduler, types::amm::Amm};
-use subgraphs::amms::{croc::CrocSubgraphClient, curve::CurveSubgraphClient};
+use metrom_commons::cron_scheduler::CronScheduler;
+use metrom_resolver_client::ResolverClient;
+use protocols_subgraph_registry::ProtocolsSubgraphRegistry;
 
-use crate::{
-    subgraphs::blocks::BlocksSubgraphClient, tasks::UpdateCampaignsParams, types::config::Config,
-};
+use crate::{tasks::UpdateCampaignsParams, types::config::Config};
 
 #[cfg_attr(test, mockall_double::double)]
-use crate::{db::Db, subgraphs::liquity_v2::LiquityV2SubgraphClient};
+use crate::db::Db;
 
 pub async fn start() {
     metrom_commons::tracing::setup().expect("Could not setup tracing");
@@ -30,59 +29,35 @@ pub async fn start() {
         .map(Arc::new)
         .expect("Could not connect to the database");
 
+    let resolver_client = ResolverClient::new(config.resolver_url, RESOLVER_TIMEOUT)
+        .map(Arc::new)
+        .unwrap_or_else(|err| panic!("Could not instantiate resolver client: {err:?}"));
+
     let mut tasks = FuturesUnordered::new();
     for (chain_id, chain_config) in config.chains {
-        let blocks_subgraph_client = BlocksSubgraphClient::new(chain_config.subgraph_urls.blocks)
-            .map(Arc::new)
-            .expect("Could not build blocks subgraph client");
+        let mut protocols_subgraph_registry = ProtocolsSubgraphRegistry::default();
 
-        let mut liquity_v2s_registry = HashMap::new();
         for (brand, url) in chain_config.subgraph_urls.liquity_v2s {
-            liquity_v2s_registry.insert(
-                brand,
-                LiquityV2SubgraphClient::new(url)
-                    .expect("Could not build Liquity v2 subgraph client"),
-            );
+            protocols_subgraph_registry
+                .add_liquity_v2(brand.clone(), url)
+                .unwrap_or_else(|err| {
+                    panic!(
+                        "Could not add Liquity v2 protocol {brand} to protocols subgraph registry: {err:?}"
+                    )
+                });
         }
-        let liquity_v2s_registry = Arc::new(liquity_v2s_registry);
 
-        let mut amms_registry = AmmsRegistry::default();
         for (brand, by_amm) in chain_config.subgraph_urls.dexes.into_iter() {
             for (amm, url) in by_amm {
-                match amm {
-                    Amm::Croc => {
-                        amms_registry.add_concentrated(
-                            brand.clone(),
-                            amm,
-                            Box::new(
-                                CrocSubgraphClient::new(url)
-                                    .expect("Could not build Croc subgraph client for dex"),
-                            ),
-                        );
-                    }
-                    Amm::Curve => {
-                        amms_registry.add_full_range(
-                            brand.clone(),
-                            amm,
-                            Box::new(
-                                CurveSubgraphClient::new(url.clone())
-                                    .expect("Could not build Curve subgraph client for dex"),
-                            ),
-                        );
-                        amms_registry.add_swaps(
-                            brand.clone(),
-                            amm,
-                            Box::new(
-                                CurveSubgraphClient::new(url)
-                                    .expect("Could not build Curve subgraph client for dex"),
-                            ),
-                        );
-                    }
-                    Amm::ConcentratedLiquidityV3 | Amm::StableSwap => panic!("Unsupported AMM"),
-                };
+                protocols_subgraph_registry
+                    .add_amm(brand.clone(), amm, url)
+                    .unwrap_or_else(|err| {
+                        panic!(
+                            "Could not add AMM protocol {brand} with AMM {amm} to protocols subgraph registry: {err:?}"
+                        )
+                    });
             }
         }
-        let amms_registry = Arc::new(amms_registry);
 
         let stored = db
             .store_campaigns(chain_id, chain_config.campaigns)
@@ -96,10 +71,8 @@ pub async fn start() {
                 UpdateCampaignsParams {
                     db: db.clone(),
                     chain_id,
-                    reorg_offset: config.reorg_offset,
-                    blocks_subgraph_client: blocks_subgraph_client.clone(),
-                    liquity_v2s_registry,
-                    amms_registry: amms_registry.clone(),
+                    resolver: resolver_client.clone(),
+                    protocols_subgraph_registry: Arc::new(protocols_subgraph_registry),
                 },
                 |_, params| {
                     async move {

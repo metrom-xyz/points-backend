@@ -6,20 +6,23 @@ rust-version.workspace = true
 
 [dependencies]
 alloy = { version = "0.11.1", features = ["postgres", "getrandom"] }
+anyhow = "1.0.98"
 async-trait = "0.1.85"
 chrono = "0.4.39"
+commons = { path = "../commons" }
 cynic = "3.9.1"
 deadpool-postgres = "0.14.1"
 futures = "0.3.31"
-metrom-commons = "1.5.1"
+metrom-commons = "1.14.0"
+metrom-resolver-client = "0.3.0"
 reqwest = { version = "0.12.12", features = ["json"] }
 ruint = "1.12.4"
 serde = { version = "1.0.217", features = ["derive"] }
 serde_json = "1.0.138"
-thiserror = "2.0.11"
 tokio = { version = "1.43.0", features = ["macros", "rt-multi-thread"] }
 tokio-postgres = { version = "0.7.12", features = ["with-chrono-0_4"] }
 tracing = "0.1.41"
+wiremock = "0.6.3"
 
 [dev-dependencies]
 mockall = "0.13.1"

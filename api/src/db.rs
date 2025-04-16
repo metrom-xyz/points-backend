@@ -1,11 +1,14 @@
+use std::collections::HashMap;
+
 use alloy::primitives::{Address, FixedBytes};
-use metrom_commons::db::{self, DbConnectError};
+use metrom_commons::{
+    db::{self, DbConnectError},
+    types::amm_pool_id::AmmPoolId,
+    utoipa::{UtoipaAddress, UtoipaAmmPoolId},
+};
 use serde::Serialize;
-use thiserror::Error;
 use tokio_postgres::types::Type;
 use utoipa::ToSchema;
-
-use crate::types::{PoolId, UtoipaAddress, UtoipaPoolId};
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -16,7 +19,7 @@ pub enum PointsSource {
     #[serde(rename_all = "camelCase")]
     StabilityPool { collateral_address: UtoipaAddress },
     #[serde(rename_all = "camelCase")]
-    AmmPoolLiquidity { pool_id: UtoipaPoolId },
+    AmmPoolLiquidity { pool_id: UtoipaAmmPoolId },
 }
 
 #[derive(Serialize, ToSchema)]
@@ -27,22 +30,11 @@ pub struct PointsBreakdown {
     pub source: PointsSource,
 }
 
-#[derive(Error, Debug)]
-pub enum ReadDbError {
-    #[error("Could not get database connection")]
-    Connect(#[source] deadpool_postgres::PoolError),
-    #[error("Could not fetch entities from the database")]
-    Fetch(#[source] tokio_postgres::Error),
-    #[error("Could not deserialize the entities fetched from the database")]
-    Deserialize(#[source] tokio_postgres::Error),
-}
-
-#[derive(Error, Debug)]
-pub enum GetPointsBreakdownError {
-    #[error("Could not extract the source of the points assignment")]
-    NoSource,
-    #[error(transparent)]
-    Other(#[from] ReadDbError),
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Leaderboard {
+    pub items: HashMap<UtoipaAddress, f64>,
+    pub total_items: usize,
 }
 
 pub struct Db(deadpool_postgres::Pool);
@@ -61,11 +53,11 @@ impl Db {
         &self,
         brand: String,
         user: Address,
-    ) -> Result<Vec<PointsBreakdown>, GetPointsBreakdownError> {
+    ) -> anyhow::Result<Vec<PointsBreakdown>> {
         let rows = self.0
             .get()
             .await
-            .map_err(ReadDbError::Connect)?
+            ?
             .query_typed(
                 "SELECT
                     SUM(amount) AS points,
@@ -85,41 +77,97 @@ impl Db {
                 &[(&brand, Type::VARCHAR), (&user.0, Type::BYTEA)],
             )
             .await
-            .map_err(ReadDbError::Fetch)?;
+            ?;
 
         let mut breakdowns = vec![];
         for row in rows {
-            let source = if let Some(address) = row
-                .try_get::<_, Option<FixedBytes<20>>>("debt_collateral_address")
-                .map_err(ReadDbError::Deserialize)?
+            let source = if let Some(address) =
+                row.try_get::<_, Option<FixedBytes<20>>>("debt_collateral_address")?
             {
                 PointsSource::Debt {
                     collateral_address: UtoipaAddress(Address(address)),
                 }
-            } else if let Some(address) = row
-                .try_get::<_, Option<FixedBytes<20>>>("stability_pool_collateral_address")
-                .map_err(ReadDbError::Deserialize)?
+            } else if let Some(address) =
+                row.try_get::<_, Option<FixedBytes<20>>>("stability_pool_collateral_address")?
             {
                 PointsSource::StabilityPool {
                     collateral_address: UtoipaAddress(Address(address)),
                 }
-            } else if let Some(pool_id) = row
-                .try_get::<_, Option<PoolId>>("amm_pool_id")
-                .map_err(ReadDbError::Deserialize)?
-            {
+            } else if let Some(pool_id) = row.try_get::<_, Option<AmmPoolId>>("amm_pool_id")? {
                 PointsSource::AmmPoolLiquidity {
-                    pool_id: UtoipaPoolId(pool_id),
+                    pool_id: UtoipaAmmPoolId(pool_id),
                 }
             } else {
-                return Err(GetPointsBreakdownError::NoSource);
+                anyhow::bail!("No source available ");
             };
 
             breakdowns.push(PointsBreakdown {
-                amount: row.try_get("points").map_err(ReadDbError::Deserialize)?,
+                amount: row.try_get("points")?,
                 source,
             })
         }
 
         Ok(breakdowns)
+    }
+
+    pub async fn get_points_leaderboard(
+        &self,
+        brand: String,
+        page_index: usize,
+        page_size: usize,
+        asc: bool,
+    ) -> anyhow::Result<Leaderboard> {
+        let offset = if page_index == 0 {
+            0
+        } else {
+            (page_index - 1) * page_size
+        };
+
+        let rows = self
+            .0
+            .get()
+            .await?
+            .query_typed(
+                &format!(
+                    "SELECT 
+                        d.account AS account,
+                        SUM(d.amount) AS amount,
+                        COUNT(*) OVER() AS total_items
+                    FROM distributions d
+                        JOIN campaigns c
+                            ON d.chain_id = c.chain_id AND d.campaign_id = c.id
+                    WHERE c.brand = $1
+                    GROUP BY d.account
+                    ORDER BY amount {}
+                    OFFSET $2
+                    LIMIT $3",
+                    if asc { "ASC" } else { "DESC" }
+                ),
+                &[
+                    (&brand, Type::VARCHAR),
+                    (&(offset as i32), Type::INT4),
+                    (&(page_size as i32), Type::INT4),
+                ],
+            )
+            .await?;
+
+        let total_items: i64 = if let Some(row) = rows.first() {
+            row.try_get("total_items")?
+        } else {
+            0
+        };
+
+        let mut items = HashMap::<UtoipaAddress, f64>::new();
+        for row in rows {
+            items.insert(
+                UtoipaAddress(Address(row.try_get("account")?)),
+                row.try_get("amount")?,
+            );
+        }
+
+        Ok(Leaderboard {
+            items,
+            total_items: total_items as usize,
+        })
     }
 }
