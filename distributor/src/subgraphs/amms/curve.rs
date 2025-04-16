@@ -180,7 +180,7 @@ impl FullRangeLiquidityAmmSubgraphClientExt for CurveSubgraphClient {
         let mut tvls_iter = tvls.into_iter();
         for token in tokens.into_iter() {
             let decimals: i32 = token.decimals.0.try_into()?;
-            let tvl = tvls_iter.next().with_context(|| format!("Missing TVL"))?.0;
+            let tvl = tvls_iter.next().context("Missing TVL")?.0;
             token_tvls.push(humanize_u256(tvl, decimals as u8)?);
         }
 
@@ -228,7 +228,7 @@ impl SwapsAmmSubgraphClient for CurveSubgraphClient {
                 .await?
                 .swaps;
 
-            last_id = if subgraph_swaps.len() < SUBGRAPH_PAGE_SIZE as usize {
+            last_id = if subgraph_swaps.len() < SUBGRAPH_PAGE_SIZE {
                 Bytes::new()
             } else {
                 subgraph_swaps.last().unwrap().id.0.clone()

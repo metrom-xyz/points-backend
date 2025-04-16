@@ -13,7 +13,6 @@ pub struct DbConfig {
 
 #[derive(Deserialize)]
 pub struct SubgraphUrlsConfig {
-    pub blocks: String,
     pub liquity_v2s: HashMap<String, String>,
     pub dexes: HashMap<String, HashMap<SupportedAmm, String>>,
 }

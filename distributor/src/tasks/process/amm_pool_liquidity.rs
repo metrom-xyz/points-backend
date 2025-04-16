@@ -48,7 +48,7 @@ pub async fn process_amm_pool_liquidity_campaign(
             process_concentrated_amm_pool_liquidity_campaign(
                 db.clone(),
                 protocols_subgraph_registry
-                    .try_get_concentrated_liquidity(&dex)
+                    .try_get_concentrated_liquidity(dex)
                     .with_context(|| format!("No Croc subgraph client for dex {dex}"))?,
                 campaign,
                 activation_block,
@@ -62,7 +62,7 @@ pub async fn process_amm_pool_liquidity_campaign(
             process_full_range_amm_pool_liquidity_campaign(
                 db.clone(),
                 protocols_subgraph_registry
-                    .try_get_full_range_liquidity(&dex)
+                    .try_get_full_range_liquidity(dex)
                     .with_context(|| format!("No Curve subgraph client for dex {dex}"))?,
                 campaign,
                 activation_block,
@@ -76,7 +76,7 @@ pub async fn process_amm_pool_liquidity_campaign(
             process_mixed_amm_pool_liquidity_campaign(
                 db.clone(),
                 protocols_subgraph_registry
-                    .try_get_mixed_liquidity(&dex)
+                    .try_get_mixed_liquidity(dex)
                     .with_context(|| format!("No mixed subgraph client for dex {dex}"))?,
                 campaign,
                 activation_block,
@@ -476,26 +476,18 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
                 AmmPoolAndPositions::FullRange((amm_pool, positions))
             }
         }
+    } else if let Some(amm_pool_and_position) = db
+        .get_campaign_concentrated_liquidity_amm_pool_and_positions(campaign.chain_id, campaign.id)
+        .await?
+    {
+        AmmPoolAndPositions::Concentrated(amm_pool_and_position)
+    } else if let Some(amm_pool_and_position) = db
+        .get_campaign_full_range_liquidity_amm_pool_and_positions(campaign.chain_id, campaign.id)
+        .await?
+    {
+        AmmPoolAndPositions::FullRange(amm_pool_and_position)
     } else {
-        if let Some(amm_pool_and_position) = db
-            .get_campaign_concentrated_liquidity_amm_pool_and_positions(
-                campaign.chain_id,
-                campaign.id,
-            )
-            .await?
-        {
-            AmmPoolAndPositions::Concentrated(amm_pool_and_position)
-        } else if let Some(amm_pool_and_position) = db
-            .get_campaign_full_range_liquidity_amm_pool_and_positions(
-                campaign.chain_id,
-                campaign.id,
-            )
-            .await?
-        {
-            AmmPoolAndPositions::FullRange(amm_pool_and_position)
-        } else {
-            anyhow::bail!("No concentrated nor full range AMM pool and positions for campaign {} in chain with id {}", campaign.id, campaign.chain_id);
-        }
+        anyhow::bail!("No concentrated nor full range AMM pool and positions for campaign {} in chain with id {}", campaign.id, campaign.chain_id);
     };
 
     match amm_pool_and_positions {
