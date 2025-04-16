@@ -1,5 +1,6 @@
 use std::{
     collections::{hash_map::Entry, HashMap},
+    fmt::Debug,
     time::Duration,
 };
 
@@ -19,7 +20,7 @@ use crate::{
     utils::scale_points,
 };
 
-pub struct Distributor<'a, E, P: BasePositionExt<E>> {
+pub struct Distributor<'a, E: Debug, P: BasePositionExt<E>> {
     pub campaign: &'a Campaign,
     pub positions_by_id: HashMap<Bytes, P>,
     pub points_by_owner: HashMap<Address, f64>,
@@ -27,19 +28,26 @@ pub struct Distributor<'a, E, P: BasePositionExt<E>> {
     pub reset_after_assignment: bool,
 }
 
-impl<E, P: BasePositionExt<E>> Distributor<'_, E, P> {
+impl<E: Debug, P: BasePositionExt<E>> Distributor<'_, E, P> {
     pub fn distribute_points(&mut self, time: NaiveDateTime) {
         let timestamp = time.and_utc().timestamp();
 
         for position in self.positions_by_id.values_mut() {
+            // It's veeery important to run is_active_based_on_extra_data on the P
+            // type right now because later on the "position" label gets reassigned
+            // to the BasePosition that P wraps. BasePosition's is_active_based_on_extra_data
+            // function always returns true, so by making that mistake we would bypass
+            // any extra-data based validation logic. That's why we do this right now.
+            let position_active_based_on_extra_data =
+                position.is_active_based_on_extra_data(&self.extra_data);
+
             let position = position.base_mut();
-            if position.minimum_weight == 0.0
+            if !position_active_based_on_extra_data
+                || position.minimum_weight == 0.0
                 || DEFAULT_BLACKLISTED_ADDRESSES.contains(&position.owner)
-                || !position.is_active_based_on_extra_data(&self.extra_data)
             {
                 continue;
             }
-
             let accrual_interval =
                 (timestamp - position.last_accrued_at.and_utc().timestamp()) as i32;
 

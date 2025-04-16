@@ -841,5 +841,41 @@ mod test {
                 { account: second_owner, amount: 2000.0 }
             ]
         });
+
+        test_concentrated_liquidity_scenario!({
+            campaign: {
+                from: 0,
+                to: 20,
+                interval_seconds: 5,
+                multiplier: 1.0
+            },
+            amm_pool: {
+                token0_decimals: 18,
+                token1_decimals: 18,
+                tick: 0
+            },
+            positions: [
+                {
+                    owner: first_owner,
+                    weight: 1000.0,
+                    minimum_weight: 1000.0,
+                    lower_tick: -10,
+                    upper_tick: 10,
+                    liquidity: U256::ZERO
+                },
+                {
+                    owner: first_owner,
+                    weight: 500.0,
+                    minimum_weight: 500.0,
+                    lower_tick: -20,
+                    upper_tick: -10,
+                    liquidity: U256::ZERO
+                }
+            ],
+            updates: [],
+            distributions: [
+                { account: first_owner, amount: 4000.0 }
+            ]
+        });
     }
 }
