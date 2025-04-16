@@ -1,14 +1,14 @@
 pub mod croc;
 pub mod curve;
+pub mod nuri;
 
 use chrono::NaiveDateTime;
 use metrom_commons::{
-    subgraphs::amms::CampaignsProcessingAmmSubgraphClient,
-    types::{
-        amm_pool_id::AmmPoolId,
-        positions::{ConcentratedAmmPoolLiquidityPosition, FullRangeAmmPoolLiquidityPosition},
-        updates::{ConcentratedAmmPoolUpdateEvent, FullRangeAmmPoolUpdateEvent},
+    subgraphs::amms::{
+        ConcentratedLiquidityProcessingAmmSubgraphClient,
+        FullRangeLiquidityProcessingAmmSubgraphClient,
     },
+    types::amm_pool_id::AmmPoolId,
 };
 
 use crate::types::{
@@ -18,10 +18,7 @@ use crate::types::{
 
 #[async_trait::async_trait]
 pub trait ConcentratedLiquidityAmmSubgraphClientExt:
-    CampaignsProcessingAmmSubgraphClient<
-    ConcentratedAmmPoolLiquidityPosition,
-    ConcentratedAmmPoolUpdateEvent,
->
+    ConcentratedLiquidityProcessingAmmSubgraphClient
 {
     async fn fetch_amm_pool_at_block(
         &self,
@@ -32,13 +29,33 @@ pub trait ConcentratedLiquidityAmmSubgraphClientExt:
 
 #[async_trait::async_trait]
 pub trait FullRangeLiquidityAmmSubgraphClientExt:
-    CampaignsProcessingAmmSubgraphClient<FullRangeAmmPoolLiquidityPosition, FullRangeAmmPoolUpdateEvent>
+    FullRangeLiquidityProcessingAmmSubgraphClient
 {
     async fn fetch_amm_pool_at_block(
         &self,
         pool_id: AmmPoolId,
         block_number: i64,
     ) -> anyhow::Result<FullRangeLiquidityAmmPool>;
+}
+
+pub enum MixedLiquidityAmmPool {
+    Concentrated(ConcentratedLiquidityAmmPool),
+    FullRange(FullRangeLiquidityAmmPool),
+}
+
+#[async_trait::async_trait]
+pub trait MixedLiquidityAmmSubgraphClientExt:
+    ConcentratedLiquidityProcessingAmmSubgraphClient + FullRangeLiquidityProcessingAmmSubgraphClient
+{
+    async fn fetch_amm_pool_at_block(
+        &self,
+        pool_id: AmmPoolId,
+        block_number: i64,
+    ) -> anyhow::Result<MixedLiquidityAmmPool>;
+
+    fn as_concentrated(&self) -> &dyn ConcentratedLiquidityAmmSubgraphClientExt;
+
+    fn as_full_range(&self) -> &dyn FullRangeLiquidityAmmSubgraphClientExt;
 }
 
 #[async_trait::async_trait]

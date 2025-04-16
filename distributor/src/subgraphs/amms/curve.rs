@@ -7,7 +7,7 @@ use metrom_commons::{
     subgraphs::{
         amms::{
             curve::CurveSubgraphClient as CommonsCurveSubgraphClient, AmmSubgraphClient,
-            CampaignsProcessingAmmSubgraphClient,
+            FullRangeLiquidityProcessingAmmSubgraphClient,
         },
         curve_amm_subgraph_schema as schema, SerdeAddress, SerdeBytes, SerdeU256,
     },
@@ -128,12 +128,7 @@ impl AmmSubgraphClient for CurveSubgraphClient {
 }
 
 #[async_trait::async_trait]
-impl
-    CampaignsProcessingAmmSubgraphClient<
-        FullRangeAmmPoolLiquidityPosition,
-        FullRangeAmmPoolUpdateEvent,
-    > for CurveSubgraphClient
-{
+impl FullRangeLiquidityProcessingAmmSubgraphClient for CurveSubgraphClient {
     async fn fetch_initial_campaign_positions(
         &self,
         block_number: i64,
@@ -284,10 +279,7 @@ mockall::mock! {
     }
 
     #[async_trait::async_trait]
-    impl CampaignsProcessingAmmSubgraphClient<
-        FullRangeAmmPoolLiquidityPosition,
-        FullRangeAmmPoolUpdateEvent,
-    > for CurveSubgraphClient {
+    impl FullRangeLiquidityProcessingAmmSubgraphClient for CurveSubgraphClient {
         async fn fetch_initial_campaign_positions(
             &self,
             block_number: i64,

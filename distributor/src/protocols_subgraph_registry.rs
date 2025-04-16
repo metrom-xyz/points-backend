@@ -6,9 +6,9 @@ use commons::SupportedAmm;
 use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
     subgraphs::amms::{
-        croc::CrocSubgraphClient, curve::CurveSubgraphClient,
+        croc::CrocSubgraphClient, curve::CurveSubgraphClient, nuri::NuriSubgraphClient,
         ConcentratedLiquidityAmmSubgraphClientExt, FullRangeLiquidityAmmSubgraphClientExt,
-        SwapsAmmSubgraphClient,
+        MixedLiquidityAmmSubgraphClientExt, SwapsAmmSubgraphClient,
     },
 };
 
@@ -20,6 +20,7 @@ pub struct ProtocolsSubgraphRegistry {
     concentrated_liquidity_amms:
         HashMap<String, Box<dyn ConcentratedLiquidityAmmSubgraphClientExt>>,
     full_range_liquidity_amms: HashMap<String, Box<dyn FullRangeLiquidityAmmSubgraphClientExt>>,
+    mixed_liquidity_amms: HashMap<String, Box<dyn MixedLiquidityAmmSubgraphClientExt>>,
     swap_amms: HashMap<String, Box<dyn SwapsAmmSubgraphClient>>,
     liquity_v2s: HashMap<String, LiquityV2SubgraphClient>,
 }
@@ -38,6 +39,12 @@ impl ProtocolsSubgraphRegistry {
                 );
                 self.swap_amms
                     .insert(dex.clone(), Box::new(CurveSubgraphClient::new(url)?));
+            }
+            SupportedAmm::Nuri => {
+                self.mixed_liquidity_amms.insert(
+                    dex.clone(),
+                    Box::new(NuriSubgraphClient::new(dex, url.clone())?),
+                );
             }
         };
 
@@ -78,6 +85,17 @@ impl ProtocolsSubgraphRegistry {
             .full_range_liquidity_amms
             .get(dex)
             .with_context(|| format!("No full range liquidity dex {dex} in the registry"))?
+            .as_ref())
+    }
+
+    pub fn try_get_mixed_liquidity(
+        &self,
+        dex: &String,
+    ) -> anyhow::Result<&dyn MixedLiquidityAmmSubgraphClientExt> {
+        Ok(self
+            .mixed_liquidity_amms
+            .get(dex)
+            .with_context(|| format!("No mixed liquidity dex {dex} in the registry"))?
             .as_ref())
     }
 

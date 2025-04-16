@@ -5,8 +5,9 @@ use metrom_commons::{
     clients::subgraph::{SubgraphClient, SubgraphClientError},
     subgraphs::{
         amms::{
-            croc::CrocSubgraphClient as CommonsCrocSubgraphClient, AmmSubgraphClient,
-            CampaignsProcessingAmmSubgraphClient,
+            croc::CrocSubgraphClient as CommonsCrocSubgraphClient, ActiveTick,
+            ActiveTickAndLiquidityInRange, AmmSubgraphClient,
+            ConcentratedLiquidityProcessingAmmSubgraphClient, Tick, TicksAmmSubgraphClient,
         },
         croc_amm_subgraph_schema as schema, SerdeU256,
     },
@@ -82,12 +83,44 @@ impl AmmSubgraphClient for CrocSubgraphClient {
 }
 
 #[async_trait::async_trait]
-impl
-    CampaignsProcessingAmmSubgraphClient<
-        ConcentratedAmmPoolLiquidityPosition,
-        ConcentratedAmmPoolUpdateEvent,
-    > for CrocSubgraphClient
-{
+impl TicksAmmSubgraphClient for CrocSubgraphClient {
+    async fn fetch_pool_tick_at_block(
+        &self,
+        block_number: i64,
+        pool_id: AmmPoolId,
+    ) -> anyhow::Result<i32> {
+        self.0.fetch_pool_tick_at_block(block_number, pool_id).await
+    }
+
+    async fn fetch_pool_active_tick(&self, pool_id: AmmPoolId) -> anyhow::Result<ActiveTick> {
+        self.0.fetch_pool_active_tick(pool_id).await
+    }
+
+    async fn fetch_pool_ticks_in_range(
+        &self,
+        pool_id: AmmPoolId,
+        lower_idx: i32,
+        upper_idx: i32,
+    ) -> anyhow::Result<Vec<Tick>> {
+        self.0
+            .fetch_pool_ticks_in_range(pool_id, lower_idx, upper_idx)
+            .await
+    }
+
+    async fn fetch_active_tick_and_liquidity_in_range(
+        &self,
+        pool_id: AmmPoolId,
+        lower_idx: i32,
+        upper_idx: i32,
+    ) -> anyhow::Result<ActiveTickAndLiquidityInRange> {
+        self.0
+            .fetch_active_tick_and_liquidity_in_range(pool_id, lower_idx, upper_idx)
+            .await
+    }
+}
+
+#[async_trait::async_trait]
+impl ConcentratedLiquidityProcessingAmmSubgraphClient for CrocSubgraphClient {
     async fn fetch_initial_campaign_positions(
         &self,
         block_number: i64,
@@ -153,10 +186,32 @@ mockall::mock! {
     }
 
     #[async_trait::async_trait]
-    impl CampaignsProcessingAmmSubgraphClient<
-        ConcentratedAmmPoolLiquidityPosition,
-        ConcentratedAmmPoolUpdateEvent,
-    > for CrocSubgraphClient {
+    impl TicksAmmSubgraphClient for CrocSubgraphClient {
+        async fn fetch_pool_tick_at_block(
+            &self,
+            block_number: i64,
+            pool_id: AmmPoolId,
+        ) -> anyhow::Result<i32>;
+
+        async fn fetch_pool_active_tick(&self, pool_id: AmmPoolId) -> anyhow::Result<ActiveTick>;
+
+        async fn fetch_pool_ticks_in_range(
+            &self,
+            pool_id: AmmPoolId,
+            lower_idx: i32,
+            upper_idx: i32,
+        ) -> anyhow::Result<Vec<Tick>>;
+
+        async fn fetch_active_tick_and_liquidity_in_range(
+            &self,
+            pool_id: AmmPoolId,
+            lower_idx: i32,
+            upper_idx: i32,
+        ) -> anyhow::Result<ActiveTickAndLiquidityInRange>;
+    }
+
+    #[async_trait::async_trait]
+    impl ConcentratedLiquidityProcessingAmmSubgraphClient for CrocSubgraphClient {
         async fn fetch_initial_campaign_positions(
             &self,
             block_number: i64,

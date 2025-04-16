@@ -9,6 +9,7 @@ use utoipa::ToSchema;
 pub enum AmmLiquidityType {
     FullRange,
     Concentrated,
+    Mixed,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, Hash, PartialEq, Eq)]
@@ -16,6 +17,7 @@ pub enum AmmLiquidityType {
 pub enum SupportedAmm {
     Croc,
     Curve,
+    Nuri,
 }
 
 impl SupportedAmm {
@@ -23,6 +25,7 @@ impl SupportedAmm {
         match self {
             Self::Croc => AmmLiquidityType::Concentrated,
             Self::Curve => AmmLiquidityType::FullRange,
+            Self::Nuri => AmmLiquidityType::Mixed,
         }
     }
 }
@@ -34,6 +37,7 @@ impl FromStr for SupportedAmm {
         match value {
             "croc" => Ok(Self::Croc),
             "curve" => Ok(Self::Curve),
+            "nuri" => Ok(Self::Nuri),
             _ => anyhow::bail!("String {value} cannot be converted to a valid AMM"),
         }
     }
@@ -44,6 +48,7 @@ impl Display for SupportedAmm {
         match self {
             SupportedAmm::Croc => write!(f, "croc"),
             SupportedAmm::Curve => write!(f, "curve"),
+            SupportedAmm::Nuri => write!(f, "nuri"),
         }
     }
 }

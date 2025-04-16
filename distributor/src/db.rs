@@ -441,22 +441,29 @@ impl Db {
         &self,
         chain_id: i32,
         campaign_id: i32,
-    ) -> anyhow::Result<(
-        ConcentratedLiquidityAmmPool,
-        Vec<ConcentratedLiquidityAmmPoolPosition>,
-    )> {
+    ) -> anyhow::Result<
+        Option<(
+            ConcentratedLiquidityAmmPool,
+            Vec<ConcentratedLiquidityAmmPoolPosition>,
+        )>,
+    > {
         let row = self
             .0
             .get()
             .await
             .context("Could not connect to the database")?
-            .query_one(
+            .query_opt(
                 "SELECT token0_decimals, token1_decimals, tick FROM concentrated_liquidity_amm_pools WHERE chain_id = $1 AND campaign_id = $2",
                 &[&chain_id, &campaign_id],
             )
             .await
             .context("Could not fetch concentrated liquidity AMM pool from the database")?;
 
+        if row.is_none() {
+            return Ok(None);
+        }
+
+        let row = row.unwrap();
         let amm_pool = ConcentratedLiquidityAmmPool {
             token0_decimals: row.try_get("token0_decimals")?,
             token1_decimals: row.try_get("token0_decimals")?,
@@ -503,17 +510,19 @@ impl Db {
             })
         }
 
-        Ok((amm_pool, positions))
+        Ok(Some((amm_pool, positions)))
     }
 
     pub async fn get_campaign_full_range_liquidity_amm_pool_and_positions(
         &self,
         chain_id: i32,
         campaign_id: i32,
-    ) -> anyhow::Result<(
-        FullRangeLiquidityAmmPool,
-        Vec<FullRangeLiquidityAmmPoolPosition>,
-    )> {
+    ) -> anyhow::Result<
+        Option<(
+            FullRangeLiquidityAmmPool,
+            Vec<FullRangeLiquidityAmmPoolPosition>,
+        )>,
+    > {
         let rows = self
             .0
             .get()
@@ -531,6 +540,10 @@ impl Db {
             )
             .await
             .context("Could not fetch full range liquidity AMM pool")?;
+
+        if rows.is_empty() {
+            return Ok(None);
+        }
 
         let mut amm_pool = FullRangeLiquidityAmmPool {
             liquidity: U256::ZERO,
@@ -577,7 +590,7 @@ impl Db {
             })
         }
 
-        Ok((amm_pool, positions))
+        Ok(Some((amm_pool, positions)))
     }
 
     pub async fn save_processed_campaign(

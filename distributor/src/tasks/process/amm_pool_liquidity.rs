@@ -16,10 +16,14 @@ use crate::{
     protocols_subgraph_registry::ProtocolsSubgraphRegistry,
     subgraphs::amms::{
         ConcentratedLiquidityAmmSubgraphClientExt, FullRangeLiquidityAmmSubgraphClientExt,
+        MixedLiquidityAmmPool, MixedLiquidityAmmSubgraphClientExt,
     },
     types::{
         campaign::{Campaign, ProcessedCampaign},
-        positions::{ConcentratedLiquidityAmmPoolPosition, FullRangeLiquidityAmmPoolPosition},
+        positions::{
+            ConcentratedLiquidityAmmPool, ConcentratedLiquidityAmmPoolPosition,
+            FullRangeLiquidityAmmPool, FullRangeLiquidityAmmPoolPosition,
+        },
     },
     utils::{concentrated_amm_pool_position_weight, full_range_amm_pool_position_weight},
 };
@@ -68,6 +72,20 @@ pub async fn process_amm_pool_liquidity_campaign(
             )
             .await
         }
+        AmmLiquidityType::Mixed => {
+            process_mixed_amm_pool_liquidity_campaign(
+                db.clone(),
+                protocols_subgraph_registry
+                    .try_get_mixed_liquidity(&dex)
+                    .with_context(|| format!("No mixed subgraph client for dex {dex}"))?,
+                campaign,
+                activation_block,
+                from,
+                to,
+                pool_id,
+            )
+            .await
+        }
     }
 }
 
@@ -107,8 +125,36 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
             campaign.id,
         )
         .await?
+        .with_context(|| {
+            format!(
+                "No concentrated AMM pool and positions for campaign with id {} in chain with id {}",
+                campaign.id, campaign.chain_id
+            )
+        })?
     };
 
+    process_initialized_concentrated_amm_pool_liquidity_campaign(
+        amm_subgraph_client,
+        campaign,
+        from,
+        to,
+        pool_id,
+        amm_pool,
+        positions,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
+    amm_subgraph_client: &dyn ConcentratedLiquidityAmmSubgraphClientExt,
+    campaign: &Campaign,
+    from: NaiveDateTime,
+    to: NaiveDateTime,
+    pool_id: AmmPoolId,
+    amm_pool: ConcentratedLiquidityAmmPool,
+    positions: Vec<ConcentratedLiquidityAmmPoolPosition>,
+) -> anyhow::Result<ProcessedCampaign> {
     let mut distributor =
         Distributor::from_concentrated_liquidity_amm_pool_positions(campaign, amm_pool, positions);
 
@@ -234,9 +280,31 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
         (amm_pool, positions)
     } else {
         db.get_campaign_full_range_liquidity_amm_pool_and_positions(campaign.chain_id, campaign.id)
-            .await?
+            .await?.with_context(|| format!("No full range AMM pool and positions for campaign with id {} in chain with id {}", campaign.id, campaign.chain_id))?
     };
 
+    process_initialized_full_range_amm_pool_liquidity_campaign(
+        amm_subgraph_client,
+        campaign,
+        from,
+        to,
+        pool_id,
+        amm_pool,
+        positions,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
+    amm_subgraph_client: &dyn FullRangeLiquidityAmmSubgraphClientExt,
+    campaign: &Campaign,
+    from: NaiveDateTime,
+    to: NaiveDateTime,
+    pool_id: AmmPoolId,
+    amm_pool: FullRangeLiquidityAmmPool,
+    positions: Vec<FullRangeLiquidityAmmPoolPosition>,
+) -> anyhow::Result<ProcessedCampaign> {
     let mut distributor =
         Distributor::from_full_range_liquidity_amm_pool_positions(campaign, amm_pool, positions);
 
@@ -337,6 +405,127 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
+pub async fn process_mixed_amm_pool_liquidity_campaign(
+    db: Arc<Db>,
+    amm_subgraph_client: &dyn MixedLiquidityAmmSubgraphClientExt,
+    campaign: &Campaign,
+    activation_block: Option<LightBlock>,
+    from: NaiveDateTime,
+    to: NaiveDateTime,
+    pool_id: AmmPoolId,
+) -> anyhow::Result<ProcessedCampaign> {
+    enum AmmPoolAndPositions {
+        Concentrated(
+            (
+                ConcentratedLiquidityAmmPool,
+                Vec<ConcentratedLiquidityAmmPoolPosition>,
+            ),
+        ),
+        FullRange(
+            (
+                FullRangeLiquidityAmmPool,
+                Vec<FullRangeLiquidityAmmPoolPosition>,
+            ),
+        ),
+    }
+
+    let amm_pool_and_positions = if let Some(activation_block) = activation_block {
+        let amm_pool = amm_subgraph_client
+            .fetch_amm_pool_at_block(pool_id, activation_block.number)
+            .await?;
+
+        match amm_pool {
+            MixedLiquidityAmmPool::Concentrated(amm_pool) => {
+                let raw_positions = amm_subgraph_client
+                    .as_concentrated()
+                    .fetch_initial_campaign_positions(activation_block.number, pool_id)
+                    .await?;
+
+                let mut positions = vec![];
+                for raw_position in raw_positions.into_iter() {
+                    positions.push(ConcentratedLiquidityAmmPoolPosition::new_without_usd_value(
+                        &amm_pool,
+                        raw_position.id,
+                        raw_position.owner,
+                        campaign.from,
+                        raw_position.lower_tick,
+                        raw_position.upper_tick,
+                        raw_position.liquidity,
+                    )?);
+                }
+
+                AmmPoolAndPositions::Concentrated((amm_pool, positions))
+            }
+            MixedLiquidityAmmPool::FullRange(amm_pool) => {
+                let raw_positions = amm_subgraph_client
+                    .as_full_range()
+                    .fetch_initial_campaign_positions(activation_block.number, pool_id)
+                    .await?;
+
+                let mut positions = vec![];
+                for raw_position in raw_positions.into_iter() {
+                    positions.push(FullRangeLiquidityAmmPoolPosition::new_without_usd_value(
+                        &amm_pool,
+                        raw_position.owner,
+                        campaign.from,
+                        raw_position.liquidity,
+                    )?);
+                }
+
+                AmmPoolAndPositions::FullRange((amm_pool, positions))
+            }
+        }
+    } else {
+        if let Some(amm_pool_and_position) = db
+            .get_campaign_concentrated_liquidity_amm_pool_and_positions(
+                campaign.chain_id,
+                campaign.id,
+            )
+            .await?
+        {
+            AmmPoolAndPositions::Concentrated(amm_pool_and_position)
+        } else if let Some(amm_pool_and_position) = db
+            .get_campaign_full_range_liquidity_amm_pool_and_positions(
+                campaign.chain_id,
+                campaign.id,
+            )
+            .await?
+        {
+            AmmPoolAndPositions::FullRange(amm_pool_and_position)
+        } else {
+            anyhow::bail!("No concentrated nor full range AMM pool and positions for campaign {} in chain with id {}", campaign.id, campaign.chain_id);
+        }
+    };
+
+    match amm_pool_and_positions {
+        AmmPoolAndPositions::Concentrated((amm_pool, positions)) => {
+            process_initialized_concentrated_amm_pool_liquidity_campaign(
+                amm_subgraph_client.as_concentrated(),
+                campaign,
+                from,
+                to,
+                pool_id,
+                amm_pool,
+                positions,
+            )
+            .await
+        }
+        AmmPoolAndPositions::FullRange((amm_pool, positions)) => {
+            process_initialized_full_range_amm_pool_liquidity_campaign(
+                amm_subgraph_client.as_full_range(),
+                campaign,
+                from,
+                to,
+                pool_id,
+                amm_pool,
+                positions,
+            )
+            .await
+        }
+    }
+}
+
 #[cfg(test)]
 mod test {
     use alloy::primitives::Address;
@@ -414,7 +603,7 @@ mod test {
                     assert_eq!(*arg_campaign_id, campaign_id);
                     true
                 })
-                .return_once(move |_, _| Ok((amm_pool, positions)));
+                .return_once(move |_, _| Ok(Some((amm_pool, positions))));
 
             let pool_id = AmmPoolId::B256(alloy::primitives::B256::random());
             let mut amm_subgraph_client = CrocSubgraphClient::default();

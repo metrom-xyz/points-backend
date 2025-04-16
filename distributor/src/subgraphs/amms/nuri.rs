@@ -1,0 +1,344 @@
+use anyhow::Context;
+use chrono::NaiveDateTime;
+use cynic::{QueryBuilder, QueryFragment, QueryVariables};
+use metrom_commons::{
+    clients::subgraph::{SubgraphClient, SubgraphClientError},
+    subgraphs::{
+        amms::{
+            nuri::NuriSubgraphClient as CommonsNuriSubgraphClient, ActiveTick,
+            ActiveTickAndLiquidityInRange, AmmSubgraphClient,
+            ConcentratedLiquidityProcessingAmmSubgraphClient,
+            FullRangeLiquidityProcessingAmmSubgraphClient, Tick, TicksAmmSubgraphClient,
+        },
+        nuri_amm_subgraph_schema as schema, SerdeU256,
+    },
+    types::{
+        amm_pool_id::AmmPoolId,
+        positions::{ConcentratedAmmPoolLiquidityPosition, FullRangeAmmPoolLiquidityPosition},
+        updates::{ConcentratedAmmPoolUpdateEvent, FullRangeAmmPoolUpdateEvent, Update},
+    },
+    utils::humanize_u256,
+};
+
+use crate::{
+    constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
+    types::positions::{ConcentratedLiquidityAmmPool, FullRangeLiquidityAmmPool},
+};
+
+use super::{
+    ConcentratedLiquidityAmmSubgraphClientExt, FullRangeLiquidityAmmSubgraphClientExt,
+    MixedLiquidityAmmPool, MixedLiquidityAmmSubgraphClientExt,
+};
+
+// pool information query structs
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "nuri-subgraph", graphql_type = "Token")]
+struct WrappedTokenDecimals {
+    decimals: i32,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "nuri-subgraph", graphql_type = "ConcentratedPool")]
+struct ConcentratedPoolInformation {
+    tick: i32,
+    token0: WrappedTokenDecimals,
+    token1: WrappedTokenDecimals,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "nuri-subgraph", graphql_type = "FullRangePool")]
+struct FullRangePoolInformation {
+    token0: WrappedTokenDecimals,
+    token1: WrappedTokenDecimals,
+    token0_tvl: SerdeU256,
+    token1_tvl: SerdeU256,
+    liquidity: SerdeU256,
+}
+
+#[derive(QueryVariables, Debug)]
+struct PoolInformationAtBlockVariables {
+    pool: cynic::Id,
+    block: i32,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "nuri-subgraph",
+    graphql_type = "Query",
+    variables = "PoolInformationAtBlockVariables"
+)]
+struct ConcentratedPoolInformationAtBlockQuerry {
+    #[arguments(id: $pool, block: { number: $block })]
+    concentrated_pool: Option<ConcentratedPoolInformation>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "nuri-subgraph",
+    graphql_type = "Query",
+    variables = "PoolInformationAtBlockVariables"
+)]
+struct FullRangePoolInformationAtBlockQuerry {
+    #[arguments(id: $pool, block: { number: $block })]
+    full_range_pool: Option<FullRangePoolInformation>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "nuri-subgraph",
+    graphql_type = "Query",
+    variables = "PoolInformationAtBlockVariables"
+)]
+struct MixedPoolInformationAtBlockQuerry {
+    #[arguments(id: $pool, block: { number: $block })]
+    concentrated_pool: Option<ConcentratedPoolInformation>,
+    #[arguments(id: $pool, block: { number: $block })]
+    full_range_pool: Option<FullRangePoolInformation>,
+}
+
+pub struct NuriSubgraphClient(CommonsNuriSubgraphClient);
+
+impl NuriSubgraphClient {
+    pub fn new(dex: String, url: String) -> Result<Self, SubgraphClientError> {
+        Ok(Self(CommonsNuriSubgraphClient::new(
+            dex,
+            url,
+            SUBGRAPH_TIMEOUT,
+            SUBGRAPH_MAX_RPS,
+            SUBGRAPH_PAGE_SIZE,
+        )?))
+    }
+}
+
+impl AmmSubgraphClient for NuriSubgraphClient {
+    fn dex(&self) -> String {
+        self.0.dex()
+    }
+
+    fn client(&self) -> &SubgraphClient {
+        self.0.client()
+    }
+}
+
+#[async_trait::async_trait]
+impl TicksAmmSubgraphClient for NuriSubgraphClient {
+    async fn fetch_pool_tick_at_block(
+        &self,
+        block_number: i64,
+        pool_id: AmmPoolId,
+    ) -> anyhow::Result<i32> {
+        self.0.fetch_pool_tick_at_block(block_number, pool_id).await
+    }
+
+    async fn fetch_pool_active_tick(&self, pool_id: AmmPoolId) -> anyhow::Result<ActiveTick> {
+        self.0.fetch_pool_active_tick(pool_id).await
+    }
+
+    async fn fetch_pool_ticks_in_range(
+        &self,
+        pool_id: AmmPoolId,
+        lower_idx: i32,
+        upper_idx: i32,
+    ) -> anyhow::Result<Vec<Tick>> {
+        self.0
+            .fetch_pool_ticks_in_range(pool_id, lower_idx, upper_idx)
+            .await
+    }
+
+    async fn fetch_active_tick_and_liquidity_in_range(
+        &self,
+        pool_id: AmmPoolId,
+        lower_idx: i32,
+        upper_idx: i32,
+    ) -> anyhow::Result<ActiveTickAndLiquidityInRange> {
+        self.0
+            .fetch_active_tick_and_liquidity_in_range(pool_id, lower_idx, upper_idx)
+            .await
+    }
+}
+
+#[async_trait::async_trait]
+impl ConcentratedLiquidityProcessingAmmSubgraphClient for NuriSubgraphClient {
+    async fn fetch_initial_campaign_positions(
+        &self,
+        block_number: i64,
+        pool_id: AmmPoolId,
+    ) -> anyhow::Result<Vec<ConcentratedAmmPoolLiquidityPosition>> {
+        <CommonsNuriSubgraphClient as ConcentratedLiquidityProcessingAmmSubgraphClient>::fetch_initial_campaign_positions(
+            &self.0,
+            block_number,
+            pool_id,
+        )
+        .await
+    }
+
+    async fn fetch_pool_updates_in_range(
+        &self,
+        pool_id: AmmPoolId,
+        from: NaiveDateTime,
+        to: NaiveDateTime,
+    ) -> anyhow::Result<Vec<Update<ConcentratedAmmPoolUpdateEvent>>> {
+        <CommonsNuriSubgraphClient as ConcentratedLiquidityProcessingAmmSubgraphClient>::fetch_pool_updates_in_range(
+            &self.0,
+            pool_id,
+            from,
+            to
+        )
+        .await
+    }
+}
+
+#[async_trait::async_trait]
+impl ConcentratedLiquidityAmmSubgraphClientExt for NuriSubgraphClient {
+    async fn fetch_amm_pool_at_block(
+        &self,
+        pool_id: AmmPoolId,
+        block_number: i64,
+    ) -> anyhow::Result<ConcentratedLiquidityAmmPool> {
+        let pool = pool_id.encode_hex_with_prefix();
+
+        let pool = self
+            .0
+            .client()
+            .query(ConcentratedPoolInformationAtBlockQuerry::build(
+                PoolInformationAtBlockVariables {
+                    pool: pool.into(),
+                    block: block_number as i32,
+                },
+            ))
+            .await?
+            .concentrated_pool
+            .with_context(|| format!("No concentrated pool with id {pool_id}"))?;
+
+        Ok(ConcentratedLiquidityAmmPool {
+            token0_decimals: pool.token0.decimals,
+            token1_decimals: pool.token1.decimals,
+            tick: pool.tick,
+        })
+    }
+}
+
+#[async_trait::async_trait]
+impl FullRangeLiquidityAmmSubgraphClientExt for NuriSubgraphClient {
+    async fn fetch_amm_pool_at_block(
+        &self,
+        pool_id: AmmPoolId,
+        block_number: i64,
+    ) -> anyhow::Result<FullRangeLiquidityAmmPool> {
+        let pool = pool_id.encode_hex_with_prefix();
+
+        let pool = self
+            .0
+            .client()
+            .query(FullRangePoolInformationAtBlockQuerry::build(
+                PoolInformationAtBlockVariables {
+                    pool: pool.into(),
+                    block: block_number as i32,
+                },
+            ))
+            .await?
+            .full_range_pool
+            .with_context(|| format!("No full range pool with id {pool_id}"))?;
+
+        let token0_tvl = humanize_u256(pool.token0_tvl.0, pool.token0.decimals as u8)?;
+        let token1_tvl = humanize_u256(pool.token1_tvl.0, pool.token1.decimals as u8)?;
+
+        Ok(FullRangeLiquidityAmmPool {
+            liquidity: pool.liquidity.0,
+            token_tvls: vec![token0_tvl, token1_tvl],
+        })
+    }
+}
+
+#[async_trait::async_trait]
+impl FullRangeLiquidityProcessingAmmSubgraphClient for NuriSubgraphClient {
+    async fn fetch_initial_campaign_positions(
+        &self,
+        block_number: i64,
+        pool_id: AmmPoolId,
+    ) -> anyhow::Result<Vec<FullRangeAmmPoolLiquidityPosition>> {
+        <CommonsNuriSubgraphClient as FullRangeLiquidityProcessingAmmSubgraphClient>::fetch_initial_campaign_positions(
+            &self.0,
+            block_number,
+            pool_id,
+        )
+        .await
+    }
+
+    async fn fetch_pool_updates_in_range(
+        &self,
+        pool_id: AmmPoolId,
+        from: NaiveDateTime,
+        to: NaiveDateTime,
+    ) -> anyhow::Result<Vec<Update<FullRangeAmmPoolUpdateEvent>>> {
+        <CommonsNuriSubgraphClient as FullRangeLiquidityProcessingAmmSubgraphClient>::fetch_pool_updates_in_range(
+            &self.0,
+            pool_id,
+            from,
+            to
+        )
+        .await
+    }
+}
+
+#[async_trait::async_trait]
+impl MixedLiquidityAmmSubgraphClientExt for NuriSubgraphClient {
+    async fn fetch_amm_pool_at_block(
+        &self,
+        pool_id: AmmPoolId,
+        block_number: i64,
+    ) -> anyhow::Result<MixedLiquidityAmmPool> {
+        let pool = pool_id.encode_hex_with_prefix();
+
+        let MixedPoolInformationAtBlockQuerry {
+            concentrated_pool,
+            full_range_pool,
+        } = self
+            .0
+            .client()
+            .query(MixedPoolInformationAtBlockQuerry::build(
+                PoolInformationAtBlockVariables {
+                    pool: pool.into(),
+                    block: block_number as i32,
+                },
+            ))
+            .await?;
+
+        if let Some(concentrated_pool) = concentrated_pool {
+            Ok(MixedLiquidityAmmPool::Concentrated(
+                ConcentratedLiquidityAmmPool {
+                    token0_decimals: concentrated_pool.token0.decimals,
+                    token1_decimals: concentrated_pool.token1.decimals,
+                    tick: concentrated_pool.tick,
+                },
+            ))
+        } else if let Some(full_range_pool) = full_range_pool {
+            let token0_tvl = humanize_u256(
+                full_range_pool.token0_tvl.0,
+                full_range_pool.token0.decimals as u8,
+            )?;
+            let token1_tvl = humanize_u256(
+                full_range_pool.token1_tvl.0,
+                full_range_pool.token1.decimals as u8,
+            )?;
+
+            Ok(MixedLiquidityAmmPool::FullRange(
+                FullRangeLiquidityAmmPool {
+                    liquidity: full_range_pool.liquidity.0,
+                    token_tvls: vec![token0_tvl, token1_tvl],
+                },
+            ))
+        } else {
+            anyhow::bail!("No pool with id {pool_id}");
+        }
+    }
+
+    fn as_concentrated(&self) -> &dyn ConcentratedLiquidityAmmSubgraphClientExt {
+        self
+    }
+
+    fn as_full_range(&self) -> &dyn FullRangeLiquidityAmmSubgraphClientExt {
+        self
+    }
+}
