@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use alloy::primitives::{Address, FixedBytes};
 use metrom_commons::{
     db::{self, DbConnectError},
@@ -32,8 +30,17 @@ pub struct PointsBreakdown {
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+pub struct LeaderboardItem {
+    pub account: UtoipaAddress,
+    pub weight: f64,
+    pub position: i64,
+    pub distributed: f64,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct Leaderboard {
-    pub items: HashMap<UtoipaAddress, f64>,
+    pub items: Vec<LeaderboardItem>,
     pub total_items: usize,
 }
 
@@ -115,59 +122,78 @@ impl Db {
         brand: String,
         page_index: usize,
         page_size: usize,
-        asc: bool,
+        account: Option<Address>,
     ) -> anyhow::Result<Leaderboard> {
-        let offset = if page_index == 0 {
-            0
+        let from_rank = if page_index == 0 {
+            0i32
         } else {
-            (page_index - 1) * page_size
+            ((page_index - 1) * page_size) as i32
         };
+        let to_rank = from_rank + (page_size as i32);
 
         let rows = self
             .0
             .get()
             .await?
             .query_typed(
-                &format!(
-                    "SELECT 
-                        d.account AS account,
-                        SUM(d.amount) AS amount,
-                        COUNT(*) OVER() AS total_items
-                    FROM distributions d
-                        JOIN campaigns c
-                            ON d.chain_id = c.chain_id AND d.campaign_id = c.id
-                    WHERE c.brand = $1
-                    GROUP BY d.account
-                    ORDER BY amount {}
-                    OFFSET $2
-                    LIMIT $3",
-                    if asc { "ASC" } else { "DESC" }
-                ),
+                "WITH total_points AS (
+                        SELECT SUM(d.amount) AS total_amount
+                        FROM distributions d
+                        JOIN campaigns c ON c.chain_id = d.chain_id AND c.id = d.campaign_id
+                        WHERE c.brand = $1
+                    ),
+                    ranked_distributions AS (
+                        SELECT
+                            d.account,
+                            d.amount,
+                            (d.amount / tp.total_amount) AS weight,
+                            ROW_NUMBER() OVER (ORDER BY d.amount DESC) AS rank
+                        FROM
+                            distributions d JOIN campaigns c ON d.chain_id = c.chain_id AND d.campaign_id = c.id,
+                            total_points tp
+                        WHERE c.brand = $1
+                    )
+                    SELECT
+                        (SELECT COUNT(*) FROM ranked_distributions) AS total_items,
+                        account,
+                        amount,
+                        weight,
+                        rank
+                    FROM ranked_distributions rd
+                    WHERE (rd.rank > $2 AND rd.rank <= $3)
+                        OR (rd.account = $4 AND $4 IS NOT NULL)
+                    ORDER BY rd.rank",
                 &[
                     (&brand, Type::VARCHAR),
-                    (&(offset as i32), Type::INT4),
-                    (&(page_size as i32), Type::INT4),
+                    (&from_rank, Type::INT4),
+                    (&to_rank, Type::INT4),
+                    (&account.map(|account| account.0), Type::BYTEA),
                 ],
             )
             .await?;
 
-        let total_items: i64 = if let Some(row) = rows.first() {
-            row.try_get("total_items")?
-        } else {
-            0
-        };
+        if rows.is_empty() {
+            return Ok(Leaderboard {
+                items: vec![],
+                total_items: 0,
+            });
+        }
 
-        let mut items = HashMap::<UtoipaAddress, f64>::new();
-        for row in rows {
-            items.insert(
-                UtoipaAddress(Address(row.try_get("account")?)),
-                row.try_get("amount")?,
-            );
+        let total_items: i64 = rows.first().unwrap().try_get("total_items")?;
+
+        let mut items = vec![];
+        for row in rows.into_iter() {
+            items.push(LeaderboardItem {
+                account: Address(row.try_get("account")?).into(),
+                weight: row.try_get("weight")?,
+                position: row.try_get("rank")?,
+                distributed: row.try_get("amount")?,
+            });
         }
 
         Ok(Leaderboard {
-            items,
             total_items: total_items as usize,
+            items,
         })
     }
 }
