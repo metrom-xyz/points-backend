@@ -2,15 +2,6 @@ use std::{fmt::Display, str::FromStr};
 
 use postgres_types::{FromSql, ToSql};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
-
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, Hash, PartialEq, Eq, ToSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum AmmLiquidityType {
-    FullRange,
-    Concentrated,
-    Mixed,
-}
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, Hash, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
@@ -18,16 +9,7 @@ pub enum SupportedAmm {
     Croc,
     Curve,
     Nuri,
-}
-
-impl SupportedAmm {
-    pub fn liquidity_type(&self) -> AmmLiquidityType {
-        match self {
-            Self::Croc => AmmLiquidityType::Concentrated,
-            Self::Curve => AmmLiquidityType::FullRange,
-            Self::Nuri => AmmLiquidityType::Mixed,
-        }
-    }
+    Velodrome,
 }
 
 impl FromStr for SupportedAmm {
@@ -38,6 +20,7 @@ impl FromStr for SupportedAmm {
             "croc" => Ok(Self::Croc),
             "curve" => Ok(Self::Curve),
             "nuri" => Ok(Self::Nuri),
+            "velodrome" => Ok(Self::Velodrome),
             _ => anyhow::bail!("String {value} cannot be converted to a valid AMM"),
         }
     }
@@ -49,6 +32,7 @@ impl Display for SupportedAmm {
             SupportedAmm::Croc => write!(f, "croc"),
             SupportedAmm::Curve => write!(f, "curve"),
             SupportedAmm::Nuri => write!(f, "nuri"),
+            SupportedAmm::Velodrome => write!(f, "velodrome"),
         }
     }
 }

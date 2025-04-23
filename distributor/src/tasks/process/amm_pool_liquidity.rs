@@ -3,7 +3,7 @@ use std::{collections::hash_map::Entry, sync::Arc};
 use alloy::primitives::U256;
 use anyhow::Context;
 use chrono::NaiveDateTime;
-use commons::{AmmLiquidityType, SupportedAmm};
+use commons::SupportedAmm;
 use metrom_commons::types::{
     amm_pool_id::AmmPoolId,
     updates::{ConcentratedAmmPoolUpdateEvent, FullRangeAmmPoolUpdateEvent},
@@ -43,8 +43,8 @@ pub async fn process_amm_pool_liquidity_campaign(
     dex: &String,
     pool_id: AmmPoolId,
 ) -> anyhow::Result<ProcessedCampaign> {
-    match amm.liquidity_type() {
-        AmmLiquidityType::Concentrated => {
+    match amm {
+        SupportedAmm::Croc => {
             process_concentrated_amm_pool_liquidity_campaign(
                 db.clone(),
                 protocols_subgraph_registry
@@ -58,7 +58,7 @@ pub async fn process_amm_pool_liquidity_campaign(
             )
             .await
         }
-        AmmLiquidityType::FullRange => {
+        SupportedAmm::Curve => {
             process_full_range_amm_pool_liquidity_campaign(
                 db.clone(),
                 protocols_subgraph_registry
@@ -72,7 +72,7 @@ pub async fn process_amm_pool_liquidity_campaign(
             )
             .await
         }
-        AmmLiquidityType::Mixed => {
+        SupportedAmm::Nuri | SupportedAmm::Velodrome => {
             process_mixed_amm_pool_liquidity_campaign(
                 db.clone(),
                 protocols_subgraph_registry

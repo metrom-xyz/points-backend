@@ -24,7 +24,7 @@ pub fn concentrated_amm_pool_position_weight(
     let upper_sqrt_price = sqrt_price_at_tick(position.upper_tick);
 
     let (token0_tvl, token1_tvl) = if amm_pool.tick < position.lower_tick {
-        // Position is below the current price → holds only token0
+        // Position is above the current price → holds only token0
         let numerator = position.liquidity * (upper_sqrt_price - lower_sqrt_price);
         let denominator = (lower_sqrt_price * upper_sqrt_price) >> 96;
 
@@ -33,7 +33,7 @@ pub fn concentrated_amm_pool_position_weight(
             0.0,
         )
     } else if amm_pool.tick >= position.upper_tick {
-        // Position is above the current price → holds only token1
+        // Position is below the current price → holds only token1
 
         (
             0.0,

@@ -1,6 +1,7 @@
 pub mod croc;
 pub mod curve;
 pub mod nuri;
+pub mod velodrome;
 
 use chrono::NaiveDateTime;
 use metrom_commons::{
