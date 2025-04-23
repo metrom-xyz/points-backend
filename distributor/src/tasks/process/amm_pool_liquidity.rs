@@ -1,6 +1,9 @@
-use std::{collections::hash_map::Entry, sync::Arc};
+use std::{
+    collections::{hash_map::Entry, HashMap},
+    sync::Arc,
+};
 
-use alloy::primitives::U256;
+use alloy::primitives::{Address, U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use commons::SupportedAmm;
@@ -36,6 +39,7 @@ pub async fn process_amm_pool_liquidity_campaign(
     db: Arc<Db>,
     protocols_subgraph_registry: Arc<ProtocolsSubgraphRegistry>,
     campaign: &Campaign,
+    resolved_token_prices: Arc<HashMap<Address, f64>>,
     activation_block: Option<LightBlock>,
     from: NaiveDateTime,
     to: NaiveDateTime,
@@ -51,6 +55,7 @@ pub async fn process_amm_pool_liquidity_campaign(
                     .try_get_concentrated_liquidity(dex)
                     .with_context(|| format!("No Croc subgraph client for dex {dex}"))?,
                 campaign,
+                resolved_token_prices,
                 activation_block,
                 from,
                 to,
@@ -65,6 +70,7 @@ pub async fn process_amm_pool_liquidity_campaign(
                     .try_get_full_range_liquidity(dex)
                     .with_context(|| format!("No Curve subgraph client for dex {dex}"))?,
                 campaign,
+                resolved_token_prices,
                 activation_block,
                 from,
                 to,
@@ -79,6 +85,7 @@ pub async fn process_amm_pool_liquidity_campaign(
                     .try_get_mixed_liquidity(dex)
                     .with_context(|| format!("No mixed subgraph client for dex {dex}"))?,
                 campaign,
+                resolved_token_prices,
                 activation_block,
                 from,
                 to,
@@ -94,6 +101,7 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
     db: Arc<Db>,
     amm_subgraph_client: &dyn ConcentratedLiquidityAmmSubgraphClientExt,
     campaign: &Campaign,
+    resolved_token_prices: Arc<HashMap<Address, f64>>,
     activation_block: Option<LightBlock>,
     from: NaiveDateTime,
     to: NaiveDateTime,
@@ -109,6 +117,7 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
         for raw_position in raw_positions.into_iter() {
             positions.push(ConcentratedLiquidityAmmPoolPosition::new_without_usd_value(
                 &amm_pool,
+                resolved_token_prices.clone(),
                 raw_position.id,
                 raw_position.owner,
                 campaign.from,
@@ -136,6 +145,7 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
     process_initialized_concentrated_amm_pool_liquidity_campaign(
         amm_subgraph_client,
         campaign,
+        resolved_token_prices,
         from,
         to,
         pool_id,
@@ -149,6 +159,7 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
 pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
     amm_subgraph_client: &dyn ConcentratedLiquidityAmmSubgraphClientExt,
     campaign: &Campaign,
+    resolved_token_prices: Arc<HashMap<Address, f64>>,
     from: NaiveDateTime,
     to: NaiveDateTime,
     pool_id: AmmPoolId,
@@ -200,8 +211,11 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
                             position.liquidity += absolute_delta;
                         }
 
-                        position.base.weight =
-                            concentrated_amm_pool_position_weight(position, amm_pool)?;
+                        position.base.weight = concentrated_amm_pool_position_weight(
+                            position,
+                            amm_pool,
+                            resolved_token_prices.clone(),
+                        )?;
 
                         if previous_weight == 0.0 && position.base.weight > 0.0 {
                             // the position is now ready to accrue points
@@ -217,6 +231,7 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
 
                         entry.insert(ConcentratedLiquidityAmmPoolPosition::new_without_usd_value(
                             amm_pool,
+                            resolved_token_prices.clone(),
                             position_id,
                             owner,
                             update.timestamp,
@@ -256,6 +271,7 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
     db: Arc<Db>,
     amm_subgraph_client: &dyn FullRangeLiquidityAmmSubgraphClientExt,
     campaign: &Campaign,
+    resolved_token_prices: Arc<HashMap<Address, f64>>,
     activation_block: Option<LightBlock>,
     from: NaiveDateTime,
     to: NaiveDateTime,
@@ -271,6 +287,7 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
         for raw_position in raw_positions.into_iter() {
             positions.push(FullRangeLiquidityAmmPoolPosition::new_without_usd_value(
                 &amm_pool,
+                resolved_token_prices.clone(),
                 raw_position.owner,
                 campaign.from,
                 raw_position.liquidity,
@@ -286,6 +303,7 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
     process_initialized_full_range_amm_pool_liquidity_campaign(
         amm_subgraph_client,
         campaign,
+        resolved_token_prices,
         from,
         to,
         pool_id,
@@ -299,6 +317,7 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
 pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
     amm_subgraph_client: &dyn FullRangeLiquidityAmmSubgraphClientExt,
     campaign: &Campaign,
+    resolved_token_prices: Arc<HashMap<Address, f64>>,
     from: NaiveDateTime,
     to: NaiveDateTime,
     pool_id: AmmPoolId,
@@ -343,8 +362,11 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
                             position.liquidity += absolute_delta;
                         }
 
-                        position.base.weight =
-                            full_range_amm_pool_position_weight(position, amm_pool)?;
+                        position.base.weight = full_range_amm_pool_position_weight(
+                            position,
+                            amm_pool,
+                            resolved_token_prices.clone(),
+                        )?;
 
                         if previous_weight == 0.0 && position.base.weight > 0.0 {
                             // the position is now ready to accrue points
@@ -360,6 +382,7 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
 
                         entry.insert(FullRangeLiquidityAmmPoolPosition::new_without_usd_value(
                             amm_pool,
+                            resolved_token_prices.clone(),
                             owner,
                             update.timestamp,
                             resolved_delta,
@@ -379,6 +402,7 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
                         Entry::Vacant(entry) => {
                             entry.insert(FullRangeLiquidityAmmPoolPosition::new_without_usd_value(
                                 amm_pool,
+                                resolved_token_prices.clone(),
                                 to,
                                 update.timestamp,
                                 amount,
@@ -410,6 +434,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
     db: Arc<Db>,
     amm_subgraph_client: &dyn MixedLiquidityAmmSubgraphClientExt,
     campaign: &Campaign,
+    resolved_token_prices: Arc<HashMap<Address, f64>>,
     activation_block: Option<LightBlock>,
     from: NaiveDateTime,
     to: NaiveDateTime,
@@ -446,6 +471,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
                 for raw_position in raw_positions.into_iter() {
                     positions.push(ConcentratedLiquidityAmmPoolPosition::new_without_usd_value(
                         &amm_pool,
+                        resolved_token_prices.clone(),
                         raw_position.id,
                         raw_position.owner,
                         campaign.from,
@@ -467,6 +493,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
                 for raw_position in raw_positions.into_iter() {
                     positions.push(FullRangeLiquidityAmmPoolPosition::new_without_usd_value(
                         &amm_pool,
+                        resolved_token_prices.clone(),
                         raw_position.owner,
                         campaign.from,
                         raw_position.liquidity,
@@ -495,6 +522,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
             process_initialized_concentrated_amm_pool_liquidity_campaign(
                 amm_subgraph_client.as_concentrated(),
                 campaign,
+                resolved_token_prices.clone(),
                 from,
                 to,
                 pool_id,
@@ -507,6 +535,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
             process_initialized_full_range_amm_pool_liquidity_campaign(
                 amm_subgraph_client.as_full_range(),
                 campaign,
+                resolved_token_prices.clone(),
                 from,
                 to,
                 pool_id,
@@ -526,7 +555,7 @@ mod test {
 
     use crate::types::{
         campaign::{AmmPoolLiquidityTarget, CampaignTarget},
-        positions::{BasePosition, ConcentratedLiquidityAmmPool},
+        positions::{BasePosition, ConcentratedLiquidityAmmPool, TokenAddressWithDecimals},
     };
 
     #[cfg_attr(test, mockall_double::double)]
@@ -541,8 +570,14 @@ mod test {
                 multiplier: $campaign_multiplier:expr
             },
             amm_pool: {
-                token0_decimals: $amm_pool_token0_decimals:expr,
-                token1_decimals: $amm_pool_token1_decimals:expr,
+                token0: {
+                    address: $amm_pool_token0_address:expr,
+                    decimals: $amm_pool_token0_decimals:expr
+                },
+                token1: {
+                    address: $amm_pool_token1_address:expr,
+                    decimals: $amm_pool_token1_decimals:expr
+                },
                 tick: $amm_pool_tick:expr
             },
             positions: [$({
@@ -582,8 +617,14 @@ mod test {
             )*
 
             let amm_pool = ConcentratedLiquidityAmmPool {
-                token0_decimals: $amm_pool_token0_decimals,
-                token1_decimals: $amm_pool_token1_decimals,
+                token0: TokenAddressWithDecimals {
+                    address: $amm_pool_token0_address,
+                    decimals: $amm_pool_token0_decimals,
+                },
+                token1: TokenAddressWithDecimals {
+                    address: $amm_pool_token1_address,
+                    decimals: $amm_pool_token1_decimals,
+                },
                 tick: $amm_pool_tick,
             };
 
@@ -616,6 +657,10 @@ mod test {
                 Box::new(amm_subgraph_client)
             ).unwrap();
 
+            let mut resolved_token_prices = HashMap::new();
+            resolved_token_prices.insert($amm_pool_token0_address, 1.0);
+            resolved_token_prices.insert($amm_pool_token1_address, 1.0);
+
             let mut processed = process_amm_pool_liquidity_campaign(
                 Arc::new(db),
                 Arc::new(amms_registry),
@@ -630,6 +675,7 @@ mod test {
                     interval_seconds: $campaign_interval_seconds,
                     multiplier: $campaign_multiplier,
                 },
+                Arc::new(resolved_token_prices),
                 None,
                 from,
                 to,
@@ -661,8 +707,14 @@ mod test {
                 multiplier: 1.0
             },
             amm_pool: {
-                token0_decimals: 18,
-                token1_decimals: 18,
+                token0: {
+                    address: Address::random(),
+                    decimals: 18
+                },
+                token1: {
+                    address: Address::random(),
+                    decimals: 18
+                },
                 tick: 0
             },
             positions: [{
@@ -685,8 +737,14 @@ mod test {
                 multiplier: 1.0
             },
             amm_pool: {
-                token0_decimals: 18,
-                token1_decimals: 18,
+                token0: {
+                    address: Address::random(),
+                    decimals: 18
+                },
+                token1: {
+                    address: Address::random(),
+                    decimals: 18
+                },
                 tick: 0
             },
             positions: [{
@@ -709,8 +767,14 @@ mod test {
                 multiplier: 1.0
             },
             amm_pool: {
-                token0_decimals: 18,
-                token1_decimals: 18,
+                token0: {
+                    address: Address::random(),
+                    decimals: 18
+                },
+                token1: {
+                    address: Address::random(),
+                    decimals: 18
+                },
                 tick: 0
             },
             positions: [{
@@ -739,8 +803,14 @@ mod test {
                 multiplier: 1.0
             },
             amm_pool: {
-                token0_decimals: 18,
-                token1_decimals: 18,
+                token0: {
+                    address: Address::random(),
+                    decimals: 18
+                },
+                token1: {
+                    address: Address::random(),
+                    decimals: 18
+                },
                 tick: 0
             },
             positions: [
@@ -776,8 +846,14 @@ mod test {
                 multiplier: 1.0
             },
             amm_pool: {
-                token0_decimals: 18,
-                token1_decimals: 18,
+                token0: {
+                    address: Address::random(),
+                    decimals: 18
+                },
+                token1: {
+                    address: Address::random(),
+                    decimals: 18
+                },
                 tick: 0
             },
             positions: [
@@ -813,8 +889,14 @@ mod test {
                 multiplier: 1.0
             },
             amm_pool: {
-                token0_decimals: 18,
-                token1_decimals: 18,
+                token0: {
+                    address: Address::random(),
+                    decimals: 18
+                },
+                token1: {
+                    address: Address::random(),
+                    decimals: 18
+                },
                 tick: 0
             },
             positions: [
@@ -850,8 +932,14 @@ mod test {
                 multiplier: 1.0
             },
             amm_pool: {
-                token0_decimals: 18,
-                token1_decimals: 18,
+                token0: {
+                    address: Address::random(),
+                    decimals: 18
+                },
+                token1: {
+                    address: Address::random(),
+                    decimals: 18
+                },
                 tick: 0
             },
             positions: [

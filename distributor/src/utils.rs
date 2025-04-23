@@ -1,6 +1,8 @@
-use alloy::primitives::U256;
+use std::{collections::HashMap, sync::Arc};
+
+use alloy::primitives::{Address, U256};
+use anyhow::Context;
 use metrom_commons::utils::humanize_u256;
-use ruint::FromUintError;
 
 use crate::{
     constants::{BIPS_SCALE, POINTS_SCALE},
@@ -15,11 +17,28 @@ pub fn sqrt_price_at_tick(tick: i32) -> U256 {
     U256::from((sqrt_price * (1u128 << 96) as f64) as u128)
 }
 
-// TODO: here we assume all the tokens in the pool to be priced at 1 USD, try to address this if necessary
 pub fn concentrated_amm_pool_position_weight(
     position: &ConcentratedLiquidityAmmPoolPosition,
     amm_pool: &ConcentratedLiquidityAmmPool,
+    resolved_token_prices: Arc<HashMap<Address, f64>>,
 ) -> anyhow::Result<f64> {
+    let token0_usd_price = *resolved_token_prices
+        .get(&amm_pool.token0.address)
+        .with_context(|| {
+            format!(
+                "Could not get USD token price for token 0 {}",
+                amm_pool.token0.address
+            )
+        })?;
+    let token1_usd_price = *resolved_token_prices
+        .get(&amm_pool.token1.address)
+        .with_context(|| {
+            format!(
+                "Could not get USD token price for token 1 {}",
+                amm_pool.token1.address
+            )
+        })?;
+
     let lower_sqrt_price = sqrt_price_at_tick(position.lower_tick);
     let upper_sqrt_price = sqrt_price_at_tick(position.upper_tick);
 
@@ -29,7 +48,7 @@ pub fn concentrated_amm_pool_position_weight(
         let denominator = (lower_sqrt_price * upper_sqrt_price) >> 96;
 
         (
-            humanize_u256(numerator / denominator, amm_pool.token0_decimals as u8)?,
+            humanize_u256(numerator / denominator, amm_pool.token0.decimals as u8)?,
             0.0,
         )
     } else if amm_pool.tick >= position.upper_tick {
@@ -39,7 +58,7 @@ pub fn concentrated_amm_pool_position_weight(
             0.0,
             humanize_u256(
                 (position.liquidity * (upper_sqrt_price - lower_sqrt_price)) >> 96,
-                amm_pool.token1_decimals as u8,
+                amm_pool.token1.decimals as u8,
             )?,
         )
     } else {
@@ -52,31 +71,39 @@ pub fn concentrated_amm_pool_position_weight(
         (
             humanize_u256(
                 token0_numerator / token0_denominator,
-                amm_pool.token0_decimals as u8,
+                amm_pool.token0.decimals as u8,
             )?,
             humanize_u256(
                 (position.liquidity * (current_pool_sqrt_price - lower_sqrt_price)) >> 96,
-                amm_pool.token1_decimals as u8,
+                amm_pool.token1.decimals as u8,
             )?,
         )
     };
 
-    Ok(token0_tvl + token1_tvl)
+    Ok((token0_tvl * token0_usd_price) + (token1_tvl * token1_usd_price))
 }
 
-// TODO: here we assume all the tokens in the pool to be priced at 1 USD, try to address this if necessary
 pub fn full_range_amm_pool_position_weight(
     position: &FullRangeLiquidityAmmPoolPosition,
     amm_pool: &FullRangeLiquidityAmmPool,
-) -> Result<f64, FromUintError<i32>> {
+    resolved_token_prices: Arc<HashMap<Address, f64>>,
+) -> anyhow::Result<f64> {
     let multiplier = position.liquidity * BIPS_SCALE / amm_pool.liquidity;
     let multiplier: i32 = multiplier.try_into()?;
-    let multiplier = multiplier as f64;
+    let multiplier = (multiplier as f64) / 10_000.0;
 
-    Ok(amm_pool
-        .token_tvls
-        .iter()
-        .fold(0.0, |acc, tvl| acc + tvl * multiplier))
+    let mut weight = 0.0;
+    for token in amm_pool.tokens.iter() {
+        let usd_price = resolved_token_prices.get(&token.address).with_context(|| {
+            format!(
+                "Could not get resolved token price for token {}",
+                token.address
+            )
+        })?;
+        weight += token.tvl * multiplier * usd_price;
+    }
+
+    Ok(weight)
 }
 
 pub fn scale_points(amount: f64) -> f64 {

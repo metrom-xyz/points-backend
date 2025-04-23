@@ -22,7 +22,10 @@ use metrom_commons::{
 use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
     subgraphs::SortableUpdate,
-    types::{positions::FullRangeLiquidityAmmPool, updates::AmmPoolSwap},
+    types::{
+        positions::{FullRangeLiquidityAmmPool, TokenAddressWithTvl},
+        updates::AmmPoolSwap,
+    },
 };
 
 use super::{FullRangeLiquidityAmmSubgraphClientExt, SwapsAmmSubgraphClient};
@@ -31,14 +34,15 @@ use super::{FullRangeLiquidityAmmSubgraphClientExt, SwapsAmmSubgraphClient};
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "curve-subgraph", graphql_type = "Token")]
-struct WrappedTokenDecimals {
+struct Token {
+    id: SerdeAddress,
     decimals: SerdeU256,
 }
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "curve-subgraph", graphql_type = "Pool")]
 struct PoolInformation {
-    tokens: Vec<WrappedTokenDecimals>,
+    tokens: Vec<Token>,
     tvls: Vec<SerdeU256>,
     liquidity: SerdeU256,
 }
@@ -176,16 +180,21 @@ impl FullRangeLiquidityAmmSubgraphClientExt for CurveSubgraphClient {
             .pool
             .with_context(|| format!("No pool with id {pool_id} on Curve"))?;
 
-        let mut token_tvls = vec![];
+        let mut resolved_tokens = vec![];
         let mut tvls_iter = tvls.into_iter();
         for token in tokens.into_iter() {
             let decimals: i32 = token.decimals.0.try_into()?;
             let tvl = tvls_iter.next().context("Missing TVL")?.0;
-            token_tvls.push(humanize_u256(tvl, decimals as u8)?);
+            let tvl = humanize_u256(tvl, decimals as u8)?;
+
+            resolved_tokens.push(TokenAddressWithTvl {
+                address: token.id.0,
+                tvl,
+            });
         }
 
         Ok(FullRangeLiquidityAmmPool {
-            token_tvls,
+            tokens: resolved_tokens,
             liquidity: liquidity.0,
         })
     }

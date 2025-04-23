@@ -9,8 +9,7 @@ use metrom_commons::{
             ActiveTickAndLiquidityInRange, AmmSubgraphClient,
             ConcentratedLiquidityProcessingAmmSubgraphClient,
             FullRangeLiquidityProcessingAmmSubgraphClient, Tick, TicksAmmSubgraphClient,
-        },
-        nuri_amm_subgraph_schema as schema, SerdeU256,
+        }, nuri_amm_subgraph_schema as schema, SerdeAddress, SerdeU256
     },
     types::{
         amm_pool_id::AmmPoolId,
@@ -22,7 +21,10 @@ use metrom_commons::{
 
 use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
-    types::positions::{ConcentratedLiquidityAmmPool, FullRangeLiquidityAmmPool},
+    types::positions::{
+        ConcentratedLiquidityAmmPool, FullRangeLiquidityAmmPool, TokenAddressWithDecimals,
+        TokenAddressWithTvl,
+    },
 };
 
 use super::{
@@ -34,7 +36,8 @@ use super::{
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "nuri-subgraph", graphql_type = "Token")]
-struct WrappedTokenDecimals {
+struct Token {
+    id: SerdeAddress,
     decimals: i32,
 }
 
@@ -42,15 +45,15 @@ struct WrappedTokenDecimals {
 #[cynic(schema = "nuri-subgraph", graphql_type = "ConcentratedPool")]
 struct ConcentratedPoolInformation {
     tick: i32,
-    token0: WrappedTokenDecimals,
-    token1: WrappedTokenDecimals,
+    token0: Token,
+    token1: Token,
 }
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "nuri-subgraph", graphql_type = "FullRangePool")]
 struct FullRangePoolInformation {
-    token0: WrappedTokenDecimals,
-    token1: WrappedTokenDecimals,
+    token0: Token,
+    token1: Token,
     token0_tvl: SerdeU256,
     token1_tvl: SerdeU256,
     liquidity: SerdeU256,
@@ -212,8 +215,14 @@ impl ConcentratedLiquidityAmmSubgraphClientExt for NuriSubgraphClient {
             .with_context(|| format!("No concentrated pool with id {pool_id}"))?;
 
         Ok(ConcentratedLiquidityAmmPool {
-            token0_decimals: pool.token0.decimals,
-            token1_decimals: pool.token1.decimals,
+            token0: TokenAddressWithDecimals {
+                address: pool.token0.id.0,
+                decimals: pool.token0.decimals,
+            },
+            token1: TokenAddressWithDecimals {
+                address: pool.token1.id.0,
+                decimals: pool.token1.decimals,
+            },
             tick: pool.tick,
         })
     }
@@ -241,12 +250,24 @@ impl FullRangeLiquidityAmmSubgraphClientExt for NuriSubgraphClient {
             .full_range_pool
             .with_context(|| format!("No full range pool with id {pool_id}"))?;
 
+        let token0_address = pool.token0.id.0;
         let token0_tvl = humanize_u256(pool.token0_tvl.0, pool.token0.decimals as u8)?;
+
+        let token1_address = pool.token1.id.0;
         let token1_tvl = humanize_u256(pool.token1_tvl.0, pool.token1.decimals as u8)?;
 
         Ok(FullRangeLiquidityAmmPool {
             liquidity: pool.liquidity.0,
-            token_tvls: vec![token0_tvl, token1_tvl],
+            tokens: vec![
+                TokenAddressWithTvl {
+                    address: token0_address,
+                    tvl: token0_tvl,
+                },
+                TokenAddressWithTvl {
+                    address: token1_address,
+                    tvl: token1_tvl,
+                },
+            ],
         })
     }
 }
@@ -308,16 +329,25 @@ impl MixedLiquidityAmmSubgraphClientExt for NuriSubgraphClient {
         if let Some(concentrated_pool) = concentrated_pool {
             Ok(MixedLiquidityAmmPool::Concentrated(
                 ConcentratedLiquidityAmmPool {
-                    token0_decimals: concentrated_pool.token0.decimals,
-                    token1_decimals: concentrated_pool.token1.decimals,
+                    token0: TokenAddressWithDecimals {
+                        address: concentrated_pool.token0.id.0,
+                        decimals: concentrated_pool.token0.decimals,
+                    },
+                    token1: TokenAddressWithDecimals {
+                        address: concentrated_pool.token1.id.0,
+                        decimals: concentrated_pool.token1.decimals,
+                    },
                     tick: concentrated_pool.tick,
                 },
             ))
         } else if let Some(full_range_pool) = full_range_pool {
+            let token0_address = full_range_pool.token0.id.0;
             let token0_tvl = humanize_u256(
                 full_range_pool.token0_tvl.0,
                 full_range_pool.token0.decimals as u8,
             )?;
+
+            let token1_address = full_range_pool.token1.id.0;
             let token1_tvl = humanize_u256(
                 full_range_pool.token1_tvl.0,
                 full_range_pool.token1.decimals as u8,
@@ -326,7 +356,16 @@ impl MixedLiquidityAmmSubgraphClientExt for NuriSubgraphClient {
             Ok(MixedLiquidityAmmPool::FullRange(
                 FullRangeLiquidityAmmPool {
                     liquidity: full_range_pool.liquidity.0,
-                    token_tvls: vec![token0_tvl, token1_tvl],
+                    tokens: vec![
+                        TokenAddressWithTvl {
+                            address: token0_address,
+                            tvl: token0_tvl,
+                        },
+                        TokenAddressWithTvl {
+                            address: token1_address,
+                            tvl: token1_tvl,
+                        },
+                    ],
                 },
             ))
         } else {

@@ -9,7 +9,7 @@ use metrom_commons::{
             ActiveTickAndLiquidityInRange, AmmSubgraphClient,
             ConcentratedLiquidityProcessingAmmSubgraphClient, Tick, TicksAmmSubgraphClient,
         },
-        croc_amm_subgraph_schema as schema, SerdeU256,
+        croc_amm_subgraph_schema as schema, SerdeAddress, SerdeU256,
     },
     types::{
         amm_pool_id::AmmPoolId,
@@ -20,7 +20,7 @@ use metrom_commons::{
 
 use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
-    types::positions::ConcentratedLiquidityAmmPool,
+    types::positions::{ConcentratedLiquidityAmmPool, TokenAddressWithDecimals},
 };
 
 use super::ConcentratedLiquidityAmmSubgraphClientExt;
@@ -29,7 +29,8 @@ use super::ConcentratedLiquidityAmmSubgraphClientExt;
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "croc-subgraph", graphql_type = "Token")]
-struct WrappedTokenDecimals {
+struct Token {
+    id: SerdeAddress,
     decimals: SerdeU256,
 }
 
@@ -37,8 +38,8 @@ struct WrappedTokenDecimals {
 #[cynic(schema = "croc-subgraph", graphql_type = "Pool")]
 struct PoolInformation {
     tick: i32,
-    token0: WrappedTokenDecimals,
-    token1: WrappedTokenDecimals,
+    token0: Token,
+    token1: Token,
 }
 
 #[derive(QueryVariables, Debug)]
@@ -168,8 +169,14 @@ impl ConcentratedLiquidityAmmSubgraphClientExt for CrocSubgraphClient {
             .with_context(|| format!("No pool with id {pool_id}"))?;
 
         Ok(ConcentratedLiquidityAmmPool {
-            token0_decimals: token0.decimals.0.try_into()?,
-            token1_decimals: token1.decimals.0.try_into()?,
+            token0: TokenAddressWithDecimals {
+                address: token0.id.0,
+                decimals: token0.decimals.0.try_into()?,
+            },
+            token1: TokenAddressWithDecimals {
+                address: token1.id.0,
+                decimals: token1.decimals.0.try_into()?,
+            },
             tick,
         })
     }

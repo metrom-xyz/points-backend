@@ -1,10 +1,11 @@
 mod process;
 
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
+use alloy::primitives::Address;
 use anyhow::Context;
 use chrono::NaiveDateTime;
-use metrom_commons::types::LightBlock;
+use metrom_commons::{clients::defillama::DefiLlamaClient, types::LightBlock};
 use metrom_resolver_client::ResolverClient;
 use process::{
     amm_pool_liquidity::process_amm_pool_liquidity_campaign,
@@ -25,6 +26,8 @@ use crate::db::Db;
 pub struct UpdateCampaignsParams {
     pub db: Arc<Db>,
     pub chain_id: i32,
+    pub defillama_ids: HashMap<String, Address>,
+    pub defillama_client: Arc<DefiLlamaClient>,
     pub resolver: Arc<ResolverClient>,
     pub protocols_subgraph_registry: Arc<ProtocolsSubgraphRegistry>,
 }
@@ -63,6 +66,32 @@ pub async fn update_campaigns_in_chain_for_brand(
         return Ok(());
     }
 
+    let mut defillama_ids: HashMap<String, Vec<Address>> = HashMap::new();
+    for (defillama_id, address) in params.defillama_ids.iter() {
+        defillama_ids
+            .entry(defillama_id.clone())
+            .or_default()
+            .push(*address);
+    }
+
+    let mut resolved_token_prices = HashMap::new();
+    for (id, usd_price) in params
+        .defillama_client
+        .fetch_prices(defillama_ids.keys().cloned().collect())
+        .await
+        .context("Could not fetch token USD prices from DefiLlama")?
+        .into_iter()
+    {
+        for address in defillama_ids
+            .remove(&id)
+            .with_context(|| format!("Could not map DefiLlama id {id} back to address"))?
+            .into_iter()
+        {
+            resolved_token_prices.insert(address, usd_price);
+        }
+    }
+    let resolved_token_prices = Arc::new(resolved_token_prices);
+
     let mut join_set = JoinSet::new();
     for campaign in processable_campaigns.into_iter() {
         join_set.spawn(update_campaign(
@@ -71,6 +100,7 @@ pub async fn update_campaigns_in_chain_for_brand(
             params.protocols_subgraph_registry.clone(),
             latest_valid_block.timestamp,
             campaign,
+            resolved_token_prices.clone(),
         ));
     }
 
@@ -98,6 +128,7 @@ async fn update_campaign(
     protocols_subgraph_registry: Arc<ProtocolsSubgraphRegistry>,
     to: NaiveDateTime,
     mut campaign: Campaign,
+    resolved_token_prices: Arc<HashMap<Address, f64>>,
 ) -> anyhow::Result<()> {
     let activation_block = if campaign.updated_at.is_none() {
         Some(
@@ -130,6 +161,7 @@ async fn update_campaign(
             db.clone(),
             protocols_subgraph_registry.clone(),
             &campaign,
+            resolved_token_prices,
             activation_block,
             from,
             to,
@@ -149,6 +181,7 @@ async fn update_campaign(
                 db.clone(),
                 protocols_subgraph_registry.clone(),
                 &campaign,
+                resolved_token_prices,
                 from,
                 to,
                 &target.dex,

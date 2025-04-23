@@ -11,7 +11,10 @@ use std::{process, sync::Arc};
 
 use constants::RESOLVER_TIMEOUT;
 use futures::{stream::FuturesUnordered, FutureExt, StreamExt};
-use metrom_commons::cron_scheduler::CronScheduler;
+use metrom_commons::{
+    clients::defillama::{DefiLlamaClient, DEFILLAMA_COINS_API_URL},
+    cron_scheduler::CronScheduler,
+};
 use metrom_resolver_client::ResolverClient;
 use protocols_subgraph_registry::ProtocolsSubgraphRegistry;
 
@@ -32,6 +35,10 @@ pub async fn start() {
     let resolver_client = ResolverClient::new(config.resolver_url, RESOLVER_TIMEOUT)
         .map(Arc::new)
         .unwrap_or_else(|err| panic!("Could not instantiate resolver client: {err:?}"));
+
+    let defillama_client = DefiLlamaClient::new(DEFILLAMA_COINS_API_URL.into())
+        .map(Arc::new)
+        .unwrap_or_else(|err| panic!("Could not instantiate DefiLlama client: {err:?}"));
 
     let mut tasks = FuturesUnordered::new();
     for (chain_id, chain_config) in config.chains {
@@ -71,6 +78,8 @@ pub async fn start() {
                 UpdateCampaignsParams {
                     db: db.clone(),
                     chain_id,
+                    defillama_ids: chain_config.defillama_ids,
+                    defillama_client: defillama_client.clone(),
                     resolver: resolver_client.clone(),
                     protocols_subgraph_registry: Arc::new(protocols_subgraph_registry),
                 },

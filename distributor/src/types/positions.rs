@@ -1,6 +1,7 @@
+use std::{collections::HashMap, sync::Arc};
+
 use alloy::primitives::{Address, Bytes, U256};
 use chrono::NaiveDateTime;
-use ruint::FromUintError;
 
 use crate::utils::{concentrated_amm_pool_position_weight, full_range_amm_pool_position_weight};
 
@@ -31,16 +32,28 @@ impl<E> BasePositionExt<E> for BasePosition {
 }
 
 #[derive(Debug)]
+pub struct TokenAddressWithDecimals {
+    pub address: Address,
+    pub decimals: i32,
+}
+
+#[derive(Debug)]
 pub struct ConcentratedLiquidityAmmPool {
-    pub token0_decimals: i32,
-    pub token1_decimals: i32,
+    pub token0: TokenAddressWithDecimals,
+    pub token1: TokenAddressWithDecimals,
     pub tick: i32,
+}
+
+#[derive(Debug)]
+pub struct TokenAddressWithTvl {
+    pub address: Address,
+    pub tvl: f64,
 }
 
 #[derive(Debug)]
 pub struct FullRangeLiquidityAmmPool {
     pub liquidity: U256,
-    pub token_tvls: Vec<f64>,
+    pub tokens: Vec<TokenAddressWithTvl>,
 }
 
 #[derive(Debug)]
@@ -54,6 +67,7 @@ pub struct ConcentratedLiquidityAmmPoolPosition {
 impl ConcentratedLiquidityAmmPoolPosition {
     pub fn new_without_usd_value(
         amm_pool: &ConcentratedLiquidityAmmPool,
+        resolved_token_prices: Arc<HashMap<Address, f64>>,
         id: Bytes,
         owner: Address,
         last_accrued_at: NaiveDateTime,
@@ -74,7 +88,8 @@ impl ConcentratedLiquidityAmmPoolPosition {
             liquidity,
         };
 
-        let weight = concentrated_amm_pool_position_weight(&position, amm_pool)?;
+        let weight =
+            concentrated_amm_pool_position_weight(&position, amm_pool, resolved_token_prices)?;
         position.base.weight = weight;
         position.base.minimum_weight = weight;
 
@@ -101,10 +116,11 @@ pub struct FullRangeLiquidityAmmPoolPosition {
 impl FullRangeLiquidityAmmPoolPosition {
     pub fn new_without_usd_value(
         amm_pool: &FullRangeLiquidityAmmPool,
+        resolved_token_prices: Arc<HashMap<Address, f64>>,
         owner: Address,
         last_accrued_at: NaiveDateTime,
         liquidity: U256,
-    ) -> Result<Self, FromUintError<i32>> {
+    ) -> anyhow::Result<Self> {
         let mut position = Self {
             base: BasePosition {
                 id: owner.0.into(),
@@ -116,7 +132,8 @@ impl FullRangeLiquidityAmmPoolPosition {
             liquidity,
         };
 
-        let weight = full_range_amm_pool_position_weight(&position, amm_pool)?;
+        let weight =
+            full_range_amm_pool_position_weight(&position, amm_pool, resolved_token_prices)?;
         position.base.weight = weight;
         position.base.minimum_weight = weight;
 

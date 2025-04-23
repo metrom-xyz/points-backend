@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use alloy::primitives::Address;
 use commons::SupportedAmm;
 use serde::Deserialize;
 
@@ -31,6 +32,7 @@ pub struct CampaignConfig {
 #[derive(Deserialize)]
 pub struct ChainConfig {
     pub subgraph_urls: SubgraphUrlsConfig,
+    pub defillama_ids: HashMap<String, Address>,
     pub campaigns: Vec<CampaignConfig>,
 }
 

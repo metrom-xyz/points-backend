@@ -1,6 +1,7 @@
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use alloy::primitives::Address;
+use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::types::amm_pool_id::AmmPoolId;
 
@@ -21,12 +22,22 @@ pub async fn process_amm_pool_net_swap_volume_campaign(
     db: Arc<Db>,
     protocols_subgraph_registry: Arc<ProtocolsSubgraphRegistry>,
     campaign: &Campaign,
+    resolved_token_prices: Arc<HashMap<Address, f64>>,
     from: NaiveDateTime,
     to: NaiveDateTime,
     dex: &String,
     pool_id: AmmPoolId,
     target_token_address: Address,
 ) -> anyhow::Result<ProcessedCampaign> {
+    let target_token_usd_price = resolved_token_prices
+        .get(&target_token_address)
+        .with_context(|| {
+            format!(
+                "Could not get USD price for target token with address {}",
+                target_token_address
+            )
+        })?;
+
     let amm_subgraph_client = protocols_subgraph_registry.try_get_swaps(dex)?;
 
     let positions = db
@@ -51,6 +62,7 @@ pub async fn process_amm_pool_net_swap_volume_campaign(
         } else {
             anyhow::bail!("The targeted token {target_token_address} is not contained in the target pool {pool_id}");
         };
+        let volume_delta = volume_delta * target_token_usd_price;
 
         let position = distributor
             .position_by_id_mut(swap.from.0.into())
@@ -158,6 +170,9 @@ mod test {
             let amm = SupportedAmm::Croc;
             amms_registry.add_mocked_swaps_amm(dex.clone(), Box::new(amm_subgraph_client)).unwrap();
 
+            let mut resolved_token_prices = HashMap::new();
+            resolved_token_prices.insert($campaign_target_token_address, 1.0);
+
             #[allow(unused_mut)]
             let mut _processed_campaign = process_amm_pool_net_swap_volume_campaign(
                 Arc::new(db),
@@ -178,6 +193,7 @@ mod test {
                     interval_seconds: $campaign_interval_seconds,
                     multiplier: $campaign_multiplier,
                 },
+                Arc::new(resolved_token_prices),
                 from,
                 to,
                 &dex,

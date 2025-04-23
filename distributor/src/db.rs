@@ -15,7 +15,8 @@ use crate::{
         config::CampaignConfig,
         positions::{
             BasePosition, ConcentratedLiquidityAmmPool, ConcentratedLiquidityAmmPoolPosition,
-            FullRangeLiquidityAmmPool, FullRangeLiquidityAmmPoolPosition,
+            FullRangeLiquidityAmmPool, FullRangeLiquidityAmmPoolPosition, TokenAddressWithDecimals,
+            TokenAddressWithTvl,
         },
     },
 };
@@ -453,7 +454,14 @@ impl Db {
             .await
             .context("Could not connect to the database")?
             .query_opt(
-                "SELECT token0_decimals, token1_decimals, tick FROM concentrated_liquidity_amm_pools WHERE chain_id = $1 AND campaign_id = $2",
+                "SELECT
+                    token0_address,
+                    token0_decimals,
+                    token1_address,
+                    token1_decimals,
+                    tick
+                FROM concentrated_liquidity_amm_pools
+                WHERE chain_id = $1 AND campaign_id = $2",
                 &[&chain_id, &campaign_id],
             )
             .await
@@ -465,8 +473,14 @@ impl Db {
 
         let row = row.unwrap();
         let amm_pool = ConcentratedLiquidityAmmPool {
-            token0_decimals: row.try_get("token0_decimals")?,
-            token1_decimals: row.try_get("token0_decimals")?,
+            token0: TokenAddressWithDecimals {
+                address: Address(row.try_get("token0_address")?),
+                decimals: row.try_get("token0_decimals")?,
+            },
+            token1: TokenAddressWithDecimals {
+                address: Address(row.try_get("token1_address")?),
+                decimals: row.try_get("token1_decimals")?,
+            },
             tick: row.try_get("tick")?,
         };
 
@@ -530,10 +544,11 @@ impl Db {
             .context("Could not connect to the database")?
             .query(
                 "SELECT 
-                    liquidity,
-                    tvl
-                FROM full_range_amm_pool p
-                    JOIN full_range_amm_pool_tvls t ON p.chain_id = t.chain_id
+                    p.liquidity,
+                    t.address,
+                    t.tvl
+                FROM full_range_liquidity_amm_pool p
+                    JOIN full_range_liquidity_amm_pool_tokens t ON p.chain_id = t.chain_id
                         AND p.campaign_id = t.campaign_id                    
                 WHERE P.chain_id = $1 AND P.campaign_id = $2",
                 &[&chain_id, &campaign_id],
@@ -547,11 +562,14 @@ impl Db {
 
         let mut amm_pool = FullRangeLiquidityAmmPool {
             liquidity: U256::ZERO,
-            token_tvls: vec![],
+            tokens: vec![],
         };
         for row in rows {
             amm_pool.liquidity = row.try_get("liquidity")?;
-            amm_pool.token_tvls.push(row.try_get("tvl")?);
+            amm_pool.tokens.push(TokenAddressWithTvl {
+                address: Address(row.try_get("address")?),
+                tvl: row.try_get("tvl")?,
+            });
         }
 
         let rows = self
@@ -937,14 +955,24 @@ impl Db {
         if let Some(amm_pool) = processed_campaign.concentrated_liquidity_amm_pool {
             transaction
                 .execute(
-                    "INSERT INTO concentrated_liquidity_amm_pools(chain_id, campaign_id, token0_decimals, token1_decimals, tick)
-                    VALUES ($1, $2, $3, $4, $5)
+                    "INSERT INTO concentrated_liquidity_amm_pools(
+                        chain_id,
+                        campaign_id,
+                        token0_address,
+                        token0_decimals,
+                        token1_address,
+                        token1_decimals,
+                        tick
+                    )
+                    VALUES ($1, $2, $3, $4, $5, $6, $7)
                     ON CONFLICT (chain_id, campaign_id) DO UPDATE SET tick = EXCLUDED.tick",
                     &[
                         &updated_campaign.chain_id,
                         &updated_campaign.id,
-                        &amm_pool.token0_decimals,
-                        &amm_pool.token1_decimals,
+                        &amm_pool.token0.address.0,
+                        &amm_pool.token0.decimals,
+                        &amm_pool.token1.address.0,
+                        &amm_pool.token1.decimals,
                         &amm_pool.tick,
                     ],
                 )
@@ -967,17 +995,25 @@ impl Db {
                 .await
                 .context("Could not store updated full range liquidity AMM pools")?;
 
+            let mut addresses = vec![];
+            let mut tvls = vec![];
+            for token in amm_pool.tokens {
+                addresses.push(token.address.0);
+                tvls.push(token.tvl);
+            }
+
             transaction
                 .execute(
-                    "INSERT INTO full_range_liquidity_amm_pool_tvls(chain_id, campaign_id, tvl)
-                    VALUES ($1, $2, tvl)
-                    FROM UNNEST ($3::DOUBLE PRECISION[])
-                    AS t(tvl)
+                    "INSERT INTO full_range_liquidity_amm_pool_tokens(chain_id, campaign_id, address, tvl)
+                    VALUES ($1, $2, address, tvl)
+                    FROM UNNEST ($3::BYTEA[], $4::DOUBLE PRECISION[])
+                    AS t(address, tvl)
                     ON CONFLICT (chain_id, campaign_id) DO UPDATE SET tvl = EXCLUDED.tvl",
                     &[
                         &updated_campaign.chain_id,
                         &updated_campaign.id,
-                        &amm_pool.token_tvls,
+                        &addresses,
+                        &tvls,
                     ],
                 )
                 .await
