@@ -143,6 +143,11 @@ async fn update_campaign(
     let from = campaign.updated_at.unwrap();
     let to = to.min(campaign.to);
 
+    if from == to {
+        tracing::warn!("Update period's from ({}) is the same as the to ({}) for campaign {}, skipping update cycle", from, to, campaign.id);
+        return Ok(());
+    }
+
     let processed_campaign = match campaign.target {
         CampaignTarget::Debt(ref target) | CampaignTarget::StabilityPool(ref target) => {
             process_base_campaign(
