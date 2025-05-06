@@ -14,7 +14,7 @@ use metrom_commons::{
     },
     types::{
         amm_pool_id::AmmPoolId,
-        positions::{ConcentratedAmmPoolLiquidityPosition, FullRangeAmmPoolLiquidityPosition},
+        positions::{ConcentratedAmmPoolLiquidityPositions, FullRangeAmmPoolLiquidityPositions},
         updates::{ConcentratedAmmPoolUpdateEvent, FullRangeAmmPoolUpdateEvent, Update},
     },
     utils::humanize_u256,
@@ -168,7 +168,7 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for VelodromeSubgraphClien
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
-    ) -> anyhow::Result<Vec<ConcentratedAmmPoolLiquidityPosition>> {
+    ) -> anyhow::Result<ConcentratedAmmPoolLiquidityPositions> {
         <CommonsVelodromeSubgraphClient as ConcentratedLiquidityProcessingAmmSubgraphClient>::fetch_initial_campaign_positions(
             &self.0,
             block_number,
@@ -279,7 +279,7 @@ impl FullRangeLiquidityProcessingAmmSubgraphClient for VelodromeSubgraphClient {
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
-    ) -> anyhow::Result<Vec<FullRangeAmmPoolLiquidityPosition>> {
+    ) -> anyhow::Result<FullRangeAmmPoolLiquidityPositions> {
         <CommonsVelodromeSubgraphClient as FullRangeLiquidityProcessingAmmSubgraphClient>::fetch_initial_campaign_positions(
             &self.0,
             block_number,

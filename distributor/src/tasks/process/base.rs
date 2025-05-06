@@ -55,11 +55,11 @@ pub async fn process_base_campaign(
         };
 
         let mut out = vec![];
-        for position in positions.into_iter() {
+        for position in positions.as_ref_vec() {
             let weight = humanize_u256(position.debt, 18)?;
 
             out.push(BasePosition {
-                id: position.id,
+                id: position.id.clone(),
                 owner: position.owner,
                 last_accrued_at: campaign.from,
                 weight,

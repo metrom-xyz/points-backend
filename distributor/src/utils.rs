@@ -1,8 +1,8 @@
 use std::{collections::HashMap, sync::Arc};
 
-use alloy::primitives::{Address, U256};
+use alloy::primitives::Address;
 use anyhow::Context;
-use metrom_commons::utils::humanize_u256;
+use metrom_commons::utils::{humanize_u256, uniswap_v3_concentrated_liquidity_token_tvls};
 
 use crate::{
     constants::{BIPS_SCALE, POINTS_SCALE},
@@ -11,11 +11,6 @@ use crate::{
         FullRangeLiquidityAmmPool, FullRangeLiquidityAmmPoolPosition,
     },
 };
-
-pub fn sqrt_price_at_tick(tick: i32) -> U256 {
-    let sqrt_price = 1.0001f64.powf(tick as f64 / 2.0);
-    U256::from((sqrt_price * (1u128 << 96) as f64) as u128)
-}
 
 pub fn concentrated_amm_pool_position_weight(
     position: &ConcentratedLiquidityAmmPoolPosition,
@@ -39,46 +34,15 @@ pub fn concentrated_amm_pool_position_weight(
             )
         })?;
 
-    let lower_sqrt_price = sqrt_price_at_tick(position.lower_tick);
-    let upper_sqrt_price = sqrt_price_at_tick(position.upper_tick);
+    let (token0_tvl, token1_tvl) = uniswap_v3_concentrated_liquidity_token_tvls(
+        position.lower_tick,
+        position.upper_tick,
+        position.liquidity,
+        amm_pool.tick,
+    )?;
 
-    let (token0_tvl, token1_tvl) = if amm_pool.tick < position.lower_tick {
-        // Position is above the current price → holds only token0
-        let numerator = position.liquidity * (upper_sqrt_price - lower_sqrt_price);
-        let denominator = (lower_sqrt_price * upper_sqrt_price) >> 96;
-
-        (
-            humanize_u256(numerator / denominator, amm_pool.token0.decimals as u8)?,
-            0.0,
-        )
-    } else if amm_pool.tick >= position.upper_tick {
-        // Position is below the current price → holds only token1
-
-        (
-            0.0,
-            humanize_u256(
-                (position.liquidity * (upper_sqrt_price - lower_sqrt_price)) >> 96,
-                amm_pool.token1.decimals as u8,
-            )?,
-        )
-    } else {
-        // Position spans the current tick → holds both token0 and token1
-        let current_pool_sqrt_price = sqrt_price_at_tick(amm_pool.tick);
-
-        let token0_numerator = position.liquidity * (upper_sqrt_price - current_pool_sqrt_price);
-        let token0_denominator = (current_pool_sqrt_price * upper_sqrt_price) >> 96;
-
-        (
-            humanize_u256(
-                token0_numerator / token0_denominator,
-                amm_pool.token0.decimals as u8,
-            )?,
-            humanize_u256(
-                (position.liquidity * (current_pool_sqrt_price - lower_sqrt_price)) >> 96,
-                amm_pool.token1.decimals as u8,
-            )?,
-        )
-    };
+    let token0_tvl = humanize_u256(token0_tvl, amm_pool.token0.decimals as u8)?;
+    let token1_tvl = humanize_u256(token1_tvl, amm_pool.token1.decimals as u8)?;
 
     Ok((token0_tvl * token0_usd_price) + (token1_tvl * token1_usd_price))
 }
@@ -108,17 +72,4 @@ pub fn full_range_amm_pool_position_weight(
 
 pub fn scale_points(amount: f64) -> f64 {
     (amount * POINTS_SCALE).round() / POINTS_SCALE
-}
-
-#[cfg(test)]
-mod test {
-    use super::*;
-
-    #[test]
-    pub fn test_sqrt_price_at_tick() {
-        assert_eq!(
-            sqrt_price_at_tick(0),
-            "79228162514264337593543950336".parse().unwrap()
-        );
-    }
 }

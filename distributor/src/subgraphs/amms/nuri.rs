@@ -9,11 +9,12 @@ use metrom_commons::{
             ActiveTickAndLiquidityInRange, AmmSubgraphClient,
             ConcentratedLiquidityProcessingAmmSubgraphClient,
             FullRangeLiquidityProcessingAmmSubgraphClient, Tick, TicksAmmSubgraphClient,
-        }, nuri_amm_subgraph_schema as schema, SerdeAddress, SerdeU256
+        },
+        nuri_amm_subgraph_schema as schema, SerdeAddress, SerdeU256,
     },
     types::{
         amm_pool_id::AmmPoolId,
-        positions::{ConcentratedAmmPoolLiquidityPosition, FullRangeAmmPoolLiquidityPosition},
+        positions::{ConcentratedAmmPoolLiquidityPositions, FullRangeAmmPoolLiquidityPositions},
         updates::{ConcentratedAmmPoolUpdateEvent, FullRangeAmmPoolUpdateEvent, Update},
     },
     utils::humanize_u256,
@@ -167,7 +168,7 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for NuriSubgraphClient {
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
-    ) -> anyhow::Result<Vec<ConcentratedAmmPoolLiquidityPosition>> {
+    ) -> anyhow::Result<ConcentratedAmmPoolLiquidityPositions> {
         <CommonsNuriSubgraphClient as ConcentratedLiquidityProcessingAmmSubgraphClient>::fetch_initial_campaign_positions(
             &self.0,
             block_number,
@@ -278,7 +279,7 @@ impl FullRangeLiquidityProcessingAmmSubgraphClient for NuriSubgraphClient {
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
-    ) -> anyhow::Result<Vec<FullRangeAmmPoolLiquidityPosition>> {
+    ) -> anyhow::Result<FullRangeAmmPoolLiquidityPositions> {
         <CommonsNuriSubgraphClient as FullRangeLiquidityProcessingAmmSubgraphClient>::fetch_initial_campaign_positions(
             &self.0,
             block_number,

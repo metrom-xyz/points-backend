@@ -108,17 +108,18 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
     pool_id: AmmPoolId,
 ) -> anyhow::Result<ProcessedCampaign> {
     let (amm_pool, positions) = if let Some(activation_block) = activation_block {
-        let (amm_pool, raw_positions) = try_join!(
+        let (amm_pool, mut raw_positions) = try_join!(
             amm_subgraph_client.fetch_amm_pool_at_block(pool_id, activation_block.number),
             amm_subgraph_client.fetch_initial_campaign_positions(activation_block.number, pool_id)
         )?;
 
         let mut positions = vec![];
-        for raw_position in raw_positions.into_iter() {
+        // TODO: this inherently doesn't handle ALM strategies. Add support for them.
+        for raw_position in raw_positions.resolved_positions() {
             positions.push(ConcentratedLiquidityAmmPoolPosition::new_without_usd_value(
                 &amm_pool,
                 resolved_token_prices.clone(),
-                raw_position.id,
+                raw_position.id.clone(),
                 raw_position.owner,
                 campaign.from,
                 raw_position.lower_tick,
@@ -251,6 +252,9 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
             ConcentratedAmmPoolUpdateEvent::TickChange(new_tick) => {
                 distributor.extra_data_mut().tick = new_tick
             }
+            // TODO: handle ALM strategies
+            ConcentratedAmmPoolUpdateEvent::AlmLiquidityChange { .. } => {}
+            ConcentratedAmmPoolUpdateEvent::AlmLiquidityTransfer { .. } => {}
         }
     }
 
@@ -284,7 +288,7 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
         )?;
 
         let mut positions = vec![];
-        for raw_position in raw_positions.into_iter() {
+        for raw_position in raw_positions.as_ref_vec() {
             positions.push(FullRangeLiquidityAmmPoolPosition::new_without_usd_value(
                 &amm_pool,
                 resolved_token_prices.clone(),
@@ -462,17 +466,18 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
 
         match amm_pool {
             MixedLiquidityAmmPool::Concentrated(amm_pool) => {
-                let raw_positions = amm_subgraph_client
+                let mut raw_positions = amm_subgraph_client
                     .as_concentrated()
                     .fetch_initial_campaign_positions(activation_block.number, pool_id)
                     .await?;
 
                 let mut positions = vec![];
-                for raw_position in raw_positions.into_iter() {
+                // TODO: this does not handle ALM strategies: address
+                for raw_position in raw_positions.resolved_positions() {
                     positions.push(ConcentratedLiquidityAmmPoolPosition::new_without_usd_value(
                         &amm_pool,
                         resolved_token_prices.clone(),
-                        raw_position.id,
+                        raw_position.id.clone(),
                         raw_position.owner,
                         campaign.from,
                         raw_position.lower_tick,
@@ -490,7 +495,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
                     .await?;
 
                 let mut positions = vec![];
-                for raw_position in raw_positions.into_iter() {
+                for raw_position in raw_positions.as_ref_vec() {
                     positions.push(FullRangeLiquidityAmmPoolPosition::new_without_usd_value(
                         &amm_pool,
                         resolved_token_prices.clone(),

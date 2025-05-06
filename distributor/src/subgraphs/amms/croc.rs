@@ -13,7 +13,7 @@ use metrom_commons::{
     },
     types::{
         amm_pool_id::AmmPoolId,
-        positions::ConcentratedAmmPoolLiquidityPosition,
+        positions::ConcentratedAmmPoolLiquidityPositions,
         updates::{ConcentratedAmmPoolUpdateEvent, Update},
     },
 };
@@ -126,7 +126,7 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for CrocSubgraphClient {
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
-    ) -> anyhow::Result<Vec<ConcentratedAmmPoolLiquidityPosition>> {
+    ) -> anyhow::Result<ConcentratedAmmPoolLiquidityPositions> {
         self.0
             .fetch_initial_campaign_positions(block_number, pool_id)
             .await
@@ -223,7 +223,7 @@ mockall::mock! {
             &self,
             block_number: i64,
             pool_id: AmmPoolId,
-        ) -> anyhow::Result<Vec<ConcentratedAmmPoolLiquidityPosition>>;
+        ) -> anyhow::Result<ConcentratedAmmPoolLiquidityPositions>;
 
         async fn fetch_pool_updates_in_range(
             &self,
