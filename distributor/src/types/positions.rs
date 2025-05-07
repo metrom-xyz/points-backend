@@ -67,6 +67,7 @@ pub struct ConcentratedLiquidityAmmPoolPosition {
 impl ConcentratedLiquidityAmmPoolPosition {
     pub fn new_without_usd_value(
         amm_pool: &ConcentratedLiquidityAmmPool,
+        invert_tokens: bool,
         resolved_token_prices: Arc<HashMap<Address, f64>>,
         id: Bytes,
         owner: Address,
@@ -88,8 +89,12 @@ impl ConcentratedLiquidityAmmPoolPosition {
             liquidity,
         };
 
-        let weight =
-            concentrated_amm_pool_position_weight(&position, amm_pool, resolved_token_prices)?;
+        let weight = concentrated_amm_pool_position_weight(
+            &position,
+            amm_pool,
+            invert_tokens,
+            resolved_token_prices,
+        )?;
         position.base.weight = weight;
         position.base.minimum_weight = weight;
 

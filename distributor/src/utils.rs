@@ -15,6 +15,7 @@ use crate::{
 pub fn concentrated_amm_pool_position_weight(
     position: &ConcentratedLiquidityAmmPoolPosition,
     amm_pool: &ConcentratedLiquidityAmmPool,
+    invert_tokens: bool,
     resolved_token_prices: Arc<HashMap<Address, f64>>,
 ) -> anyhow::Result<f64> {
     let token0_usd_price = *resolved_token_prices
@@ -41,8 +42,22 @@ pub fn concentrated_amm_pool_position_weight(
         amm_pool.tick,
     )?;
 
-    let token0_tvl = humanize_u256(token0_tvl, amm_pool.token0.decimals as u8)?;
-    let token1_tvl = humanize_u256(token1_tvl, amm_pool.token1.decimals as u8)?;
+    let token0_tvl = humanize_u256(
+        token0_tvl,
+        if invert_tokens {
+            amm_pool.token1.decimals
+        } else {
+            amm_pool.token0.decimals
+        } as u8,
+    )?;
+    let token1_tvl = humanize_u256(
+        token1_tvl,
+        if invert_tokens {
+            amm_pool.token0.decimals
+        } else {
+            amm_pool.token1.decimals
+        } as u8,
+    )?;
 
     Ok((token0_tvl * token0_usd_price) + (token1_tvl * token1_usd_price))
 }

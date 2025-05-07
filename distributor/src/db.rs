@@ -61,6 +61,7 @@ impl Db {
             amms: Vec<SupportedAmm>,
             dexes: Vec<String>,
             pool_ids: Vec<AmmPoolId>,
+            invert_tokens: Vec<bool>,
         }
 
         struct StoreAmmPoolNetSwapVolumeTargetsParams {
@@ -106,6 +107,7 @@ impl Db {
                 amms: vec![],
                 dexes: vec![],
                 pool_ids: vec![],
+                invert_tokens: vec![],
             },
             amm_pool_net_swap_volume_targets: StoreAmmPoolNetSwapVolumeTargetsParams {
                 chain_ids: vec![],
@@ -163,6 +165,10 @@ impl Db {
                         .amm_pool_liquidity_targets
                         .pool_ids
                         .push(target.pool_id);
+                    params
+                        .amm_pool_liquidity_targets
+                        .invert_tokens
+                        .push(target.invert_tokens);
                 }
                 CampaignTarget::AmmPoolNetSwapVolume(target) => {
                     params
@@ -255,9 +261,9 @@ impl Db {
 
         transaction
             .execute(
-                "INSERT INTO amm_pool_liquidity_targets(chain_id, campaign_id, amm, dex, pool_id)
-                SELECT chain_id, id, amm, dex, pool_id
-                FROM UNNEST($1::INTEGER[], $2::INTEGER[], $3::VARCHAR[], $4::VARCHAR[], $5::BYTEA[])
+                "INSERT INTO amm_pool_liquidity_targets(chain_id, campaign_id, amm, dex, pool_id, invert_tokens)
+                SELECT chain_id, id, amm, dex, pool_id, invert_tokens
+                FROM UNNEST($1::INTEGER[], $2::INTEGER[], $3::VARCHAR[], $4::VARCHAR[], $5::BYTEA[], $6::BOOLEAN[])
                 AS t(chain_id, id, amm, dex, pool_id)
                 ON CONFLICT (chain_id, campaign_id) DO NOTHING",
                 &[
@@ -266,6 +272,7 @@ impl Db {
                     &params.amm_pool_liquidity_targets.amms,
                     &params.amm_pool_liquidity_targets.dexes,
                     &params.amm_pool_liquidity_targets.pool_ids,
+                    &params.amm_pool_liquidity_targets.invert_tokens,
                 ],
             )
             .await
@@ -322,6 +329,7 @@ impl Db {
                     alt.pool_id AS amm_liquidity_target_pool_id,
                     alt.amm AS amm_liquidity_target_amm,
                     alt.dex AS amm_liquidity_target_dex,
+                    alt.invert_tokens AS amm_liquidity_target_invert_tokens,
                     ansvt.pool_id AS amm_net_swap_volume_target_pool_id,
                     ansvt.token_address AS amm_net_swap_volume_target_token_address,
                     ansvt.amm AS amm_net_swap_volume_target_amm,
@@ -366,6 +374,7 @@ impl Db {
                     amm: row.try_get("amm_liquidity_target_amm")?,
                     dex: row.try_get("amm_liquidity_target_dex")?,
                     pool_id,
+                    invert_tokens: row.try_get("amm_liquidity_target_invert_tokens")?,
                 })
             } else if let Some(pool_id) =
                 row.try_get::<_, Option<AmmPoolId>>("amm_net_swap_volume_target_pool_id")?

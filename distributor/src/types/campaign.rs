@@ -21,6 +21,7 @@ pub struct AmmPoolLiquidityTarget {
     pub amm: SupportedAmm,
     pub dex: String,
     pub pool_id: AmmPoolId,
+    pub invert_tokens: bool,
 }
 
 #[derive(Debug, Deserialize)]
