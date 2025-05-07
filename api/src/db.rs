@@ -132,7 +132,7 @@ impl Db {
                 "SELECT d.account, SUM(d.amount) AS points
                 FROM campaigns c
                     JOIN distributions d ON c.chain_id = d.chain_id AND c.id = d.campaign_id
-                WHERE c.brand = $1 AND c.id IN (SELECT UNNEST($2::INTEGER[])
+                WHERE c.brand = $1 AND c.id IN (SELECT UNNEST($2::INTEGER[]))
                 GROUP BY d.account",
                 &[(&brand, Type::VARCHAR), (&ids, Type::INT4_ARRAY)],
             )
