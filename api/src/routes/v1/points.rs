@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use alloy::primitives::Address;
 use metrom_commons::{api_error, unwrap_or_api_error, utoipa::UtoipaAddress};
@@ -12,7 +12,7 @@ const MAX_PAGE_SIZE: usize = 20;
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct Response {
+pub struct UserPointsResponse {
     pub breakdown: Vec<PointsBreakdown>,
     pub total: f64,
 }
@@ -22,22 +22,23 @@ pub struct Response {
 /// Gets a points breakdown for a user.
 #[utoipa::path(
     get,
-    path = "/points/{user}",
+    path = "/points/users/{user}",
     tag = "Points",
     params(
         ("user" = String, Path, description = "The address of the user for which to fetch the points amount."),
     ),
     responses(
-        (status = 200, description = "The amount of points the user has accrued along with a sources breakdown.", body = Response)
+        (status = 200, description = "The amount of points the user has accrued along with a sources breakdown.", body = UserPointsResponse)
     )
 )]
-pub async fn get_points(
+pub async fn get_user_points(
     db: Arc<Db>,
     brand: String,
     user: Address,
 ) -> Result<impl Reply, Rejection> {
     let breakdown = unwrap_or_api_error!(
-        db.get_points_breakdown(brand.clone(), user).await,
+        db.get_user_distribution_breakdown(brand.clone(), user)
+            .await,
         "Could not get points breakdown for brand {brand} and user {user}"
     );
 
@@ -45,7 +46,43 @@ pub async fn get_points(
         .iter()
         .fold(0.0, |total, item| total + item.amount);
 
-    Ok(warp::reply::json(&Response { breakdown, total }))
+    Ok(warp::reply::json(&UserPointsResponse { breakdown, total }))
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CampaignPointsResponse {
+    pub distributions: HashMap<UtoipaAddress, f64>,
+}
+
+/// Gets a list of distributed points for a given campaigns.
+///
+/// Gets a list of distributed points for a given campaigns.
+#[utoipa::path(
+    get,
+    path = "/points/campaigns/{campaignId}",
+    tag = "Points",
+    params(
+        ("campaignId" = String, Path, description = "The id of the campaign for which to fetch the points list."),
+    ),
+    responses(
+        (status = 200, description = "The list of users that accrued points for the given campaign, along with the accrued points.", body = CampaignPointsResponse)
+    )
+)]
+pub async fn get_campaign_distributions(
+    db: Arc<Db>,
+    brand: String,
+    campaign_id: i32,
+) -> Result<impl Reply, Rejection> {
+    let distributions = unwrap_or_api_error!(
+        db.get_campaign_distributions(brand.clone(), campaign_id)
+            .await,
+        "Could not get distributions list for campaign with id {} on brand {}",
+        campaign_id,
+        brand
+    );
+
+    Ok(warp::reply::json(&CampaignPointsResponse { distributions }))
 }
 
 #[derive(Deserialize, IntoParams)]

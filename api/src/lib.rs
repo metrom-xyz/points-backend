@@ -54,18 +54,24 @@ pub async fn start() {
         .and(warp::path("api"))
         .and(warp::path("v1"));
 
-    let get_points = v1_filter
+    let get_leaderboard = v1_filter
         .clone()
         .and(warp::path!("points" / "leaderboard"))
         .and(warp::query::<routes::v1::points::GetLeaderboardQuery>())
         .and_then(routes::v1::points::get_leaderboard)
         .with(trace_route_success("/api/v1/points/leaderboard"));
 
-    let get_leaderboard = v1_filter
+    let get_user_points = v1_filter
         .clone()
-        .and(warp::path!("points" / Address))
-        .and_then(routes::v1::points::get_points)
-        .with(trace_route_success("/api/v1/points/{user}"));
+        .and(warp::path!("points" / "users" / Address))
+        .and_then(routes::v1::points::get_user_points)
+        .with(trace_route_success("/api/v1/points/users/{user}"));
+
+    let get_campaign_distributions = v1_filter
+        .clone()
+        .and(warp::path!("points" / "campaigns" / i32))
+        .and_then(routes::v1::points::get_campaign_distributions)
+        .with(trace_route_success("/api/v1/points/campaigns/{campaignId}"));
 
     let cors = warp::cors()
         .allow_any_origin()
@@ -76,7 +82,8 @@ pub async fn start() {
     warp::serve(
         get_swagger_json
             .or(get_swagger_ui)
-            .or(get_points)
+            .or(get_user_points)
+            .or(get_campaign_distributions)
             .or(get_leaderboard)
             .recover(handle_rejection)
             .with(cors),

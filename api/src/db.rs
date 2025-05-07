@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use alloy::primitives::{Address, FixedBytes};
 use metrom_commons::{
     db::{self, DbConnectError},
@@ -56,7 +58,7 @@ impl Db {
         ))
     }
 
-    pub async fn get_points_breakdown(
+    pub async fn get_user_distribution_breakdown(
         &self,
         brand: String,
         user: Address,
@@ -115,6 +117,36 @@ impl Db {
         }
 
         Ok(breakdowns)
+    }
+
+    pub async fn get_campaign_distributions(
+        &self,
+        brand: String,
+        campaign_id: i32,
+    ) -> anyhow::Result<HashMap<UtoipaAddress, f64>> {
+        let rows = self
+            .0
+            .get()
+            .await?
+            .query_typed(
+                "SELECT d.account, SUM(d.amount) AS points
+                FROM campaigns c
+                    JOIN distributions d ON c.chain_id = d.chain_id AND c.id = d.campaign_id
+                WHERE c.brand = $1 AND c.id = $2
+                GROUP BY d.account",
+                &[(&brand, Type::VARCHAR), (&campaign_id, Type::INT4)],
+            )
+            .await?;
+
+        let mut distributions: HashMap<UtoipaAddress, f64> = HashMap::new();
+        for row in rows {
+            distributions.insert(
+                Address(row.try_get("account")?).into(),
+                row.try_get("points")?,
+            );
+        }
+
+        Ok(distributions)
     }
 
     pub async fn get_points_leaderboard(
