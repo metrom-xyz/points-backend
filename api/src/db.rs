@@ -142,16 +142,22 @@ impl Db {
                         JOIN campaigns c ON c.chain_id = d.chain_id AND c.id = d.campaign_id
                         WHERE c.brand = $1
                     ),
-                    ranked_distributions AS (
+                    aggregated_distributions AS (
                         SELECT
                             d.account,
-                            d.amount,
-                            (d.amount / tp.total_amount) AS weight,
-                            ROW_NUMBER() OVER (ORDER BY d.amount DESC) AS rank
-                        FROM
-                            distributions d JOIN campaigns c ON d.chain_id = c.chain_id AND d.campaign_id = c.id,
-                            total_points tp
+                            SUM(d.amount) AS total_amount
+                        FROM distributions d
+                        JOIN campaigns c ON c.chain_id = d.chain_id AND c.id = d.campaign_id
                         WHERE c.brand = $1
+                        GROUP BY d.account
+                    ),
+                    ranked_distributions AS (
+                        SELECT
+                            ad.account,
+                            ad.total_amount AS amount,
+                            (ad.total_amount / tp.total_amount) AS weight,
+                            ROW_NUMBER() OVER (ORDER BY ad.total_amount DESC) AS rank
+                        FROM aggregated_distributions ad, total_points tp
                     )
                     SELECT
                         (SELECT COUNT(*) FROM ranked_distributions) AS total_items,
