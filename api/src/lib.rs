@@ -69,9 +69,10 @@ pub async fn start() {
 
     let get_campaign_distributions = v1_filter
         .clone()
-        .and(warp::path!("points" / "campaigns" / i32))
+        .and(warp::path!("points" / "campaigns"))
+        .and(warp::query::<routes::v1::points::GetCampaignPointsQuery>())
         .and_then(routes::v1::points::get_campaign_distributions)
-        .with(trace_route_success("/api/v1/points/campaigns/{campaignId}"));
+        .with(trace_route_success("/api/v1/points/campaigns"));
 
     let cors = warp::cors()
         .allow_any_origin()

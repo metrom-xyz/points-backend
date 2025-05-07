@@ -49,6 +49,14 @@ pub async fn get_user_points(
     Ok(warp::reply::json(&UserPointsResponse { breakdown, total }))
 }
 
+#[derive(Serialize, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase")]
+#[into_params(parameter_in = Query)]
+pub struct GetCampaignPointsQuery {
+    /// The id of the campaign for which to fetch the points list.
+    pub ids: Vec<i32>,
+}
+
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CampaignPointsResponse {
@@ -60,11 +68,9 @@ pub struct CampaignPointsResponse {
 /// Gets a list of distributed points for a given campaigns.
 #[utoipa::path(
     get,
-    path = "/points/campaigns/{campaignId}",
+    path = "/points/campaigns",
     tag = "Points",
-    params(
-        ("campaignId" = String, Path, description = "The id of the campaign for which to fetch the points list."),
-    ),
+    params(GetCampaignPointsQuery),
     responses(
         (status = 200, description = "The list of users that accrued points for the given campaign, along with the accrued points.", body = CampaignPointsResponse)
     )
@@ -72,13 +78,13 @@ pub struct CampaignPointsResponse {
 pub async fn get_campaign_distributions(
     db: Arc<Db>,
     brand: String,
-    campaign_id: i32,
+    query: GetCampaignPointsQuery,
 ) -> Result<impl Reply, Rejection> {
     let distributions = unwrap_or_api_error!(
-        db.get_campaign_distributions(brand.clone(), campaign_id)
+        db.get_campaign_distributions(brand.clone(), &query.ids)
             .await,
-        "Could not get distributions list for campaign with id {} on brand {}",
-        campaign_id,
+        "Could not get distributions list for campaign with ids {:?} on brand {}",
+        query.ids,
         brand
     );
 

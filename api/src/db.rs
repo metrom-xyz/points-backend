@@ -122,7 +122,7 @@ impl Db {
     pub async fn get_campaign_distributions(
         &self,
         brand: String,
-        campaign_id: i32,
+        ids: &[i32],
     ) -> anyhow::Result<HashMap<UtoipaAddress, f64>> {
         let rows = self
             .0
@@ -132,9 +132,9 @@ impl Db {
                 "SELECT d.account, SUM(d.amount) AS points
                 FROM campaigns c
                     JOIN distributions d ON c.chain_id = d.chain_id AND c.id = d.campaign_id
-                WHERE c.brand = $1 AND c.id = $2
+                WHERE c.brand = $1 AND c.id IN (SELECT UNNEST($2::INTEGER[])
                 GROUP BY d.account",
-                &[(&brand, Type::VARCHAR), (&campaign_id, Type::INT4)],
+                &[(&brand, Type::VARCHAR), (&ids, Type::INT4_ARRAY)],
             )
             .await?;
 
