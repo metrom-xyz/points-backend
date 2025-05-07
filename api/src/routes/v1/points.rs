@@ -53,8 +53,8 @@ pub async fn get_user_points(
 #[serde(rename_all = "camelCase")]
 #[into_params(parameter_in = Query)]
 pub struct GetCampaignPointsQuery {
-    /// The id of the campaign for which to fetch the points list.
-    pub ids: Vec<i32>,
+    /// The ids of the campaign for which to fetch the points list, separated by a comma.
+    pub ids: String,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -80,11 +80,19 @@ pub async fn get_campaign_distributions(
     brand: String,
     query: GetCampaignPointsQuery,
 ) -> Result<impl Reply, Rejection> {
+    let mut ids = vec![];
+    for id in query.ids.split(",") {
+        ids.push(unwrap_or_api_error!(
+            id.parse::<i32>(),
+            "Could not parse {} to i32",
+            id
+        ));
+    }
+
     let distributions = unwrap_or_api_error!(
-        db.get_campaign_distributions(brand.clone(), &query.ids)
-            .await,
+        db.get_campaign_distributions(brand.clone(), &ids).await,
         "Could not get distributions list for campaign with ids {:?} on brand {}",
-        query.ids,
+        ids,
         brand
     );
 
