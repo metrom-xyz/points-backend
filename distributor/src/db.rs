@@ -264,7 +264,7 @@ impl Db {
                 "INSERT INTO amm_pool_liquidity_targets(chain_id, campaign_id, amm, dex, pool_id, invert_tokens)
                 SELECT chain_id, id, amm, dex, pool_id, invert_tokens
                 FROM UNNEST($1::INTEGER[], $2::INTEGER[], $3::VARCHAR[], $4::VARCHAR[], $5::BYTEA[], $6::BOOLEAN[])
-                AS t(chain_id, id, amm, dex, pool_id)
+                AS t(chain_id, id, amm, dex, pool_id, invert_tokens)
                 ON CONFLICT (chain_id, campaign_id) DO NOTHING",
                 &[
                     &params.amm_pool_liquidity_targets.chain_ids,
