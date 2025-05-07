@@ -136,20 +136,17 @@ impl Db {
             .get()
             .await?
             .query_typed(
-                "WITH total_points AS (
-                        SELECT SUM(d.amount) AS total_amount
+                "WITH valid_distributions AS (
+                        SELECT d.account, d.amount
                         FROM distributions d
                         JOIN campaigns c ON c.chain_id = d.chain_id AND c.id = d.campaign_id
                         WHERE c.brand = $1
                     ),
+                    total_points AS (SELECT SUM(amount) AS total_amount FROM valid_distributions),
                     aggregated_distributions AS (
-                        SELECT
-                            d.account,
-                            SUM(d.amount) AS total_amount
-                        FROM distributions d
-                        JOIN campaigns c ON c.chain_id = d.chain_id AND c.id = d.campaign_id
-                        WHERE c.brand = $1
-                        GROUP BY d.account
+                        SELECT account, SUM(amount) AS total_amount
+                        FROM valid_distributions
+                        GROUP BY account
                     ),
                     ranked_distributions AS (
                         SELECT
