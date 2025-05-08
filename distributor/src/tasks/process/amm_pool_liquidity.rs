@@ -115,7 +115,14 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
         let (amm_pool, mut raw_positions) = try_join!(
             amm_subgraph_client.fetch_amm_pool_at_block(pool_id, activation_block.number),
             amm_subgraph_client.fetch_initial_campaign_positions(activation_block.number, pool_id)
-        )?;
+        )
+        .with_context(|| {
+            format!(
+                "Could not fetch AMM pool and initial campaign positions for pool with id {} at block {}",
+                pool_id,
+                activation_block.number
+            )
+        })?;
 
         let mut positions = vec![];
         // TODO: this inherently doesn't handle ALM strategies. Add support for them.
