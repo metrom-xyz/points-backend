@@ -1,8 +1,4 @@
-use std::{
-    collections::{hash_map::Entry, HashMap},
-    fmt::Debug,
-    time::Duration,
-};
+use std::{collections::HashMap, fmt::Debug, time::Duration};
 
 use alloy::primitives::{Address, Bytes};
 use chrono::NaiveDateTime;
@@ -12,27 +8,27 @@ use crate::{
     types::{
         campaign::Campaign,
         positions::{
-            BasePosition, BasePositionExt, ConcentratedLiquidityAmmPool,
-            ConcentratedLiquidityAmmPoolPosition, FullRangeLiquidityAmmPool,
+            BasePosition, BasePositionExt, BasePositionsExt, ConcentratedLiquidityAmmPool,
+            ConcentratedLiquidityAmmPoolPositions, FullRangeLiquidityAmmPool,
             FullRangeLiquidityAmmPoolPosition,
         },
     },
     utils::scale_points,
 };
 
-pub struct Distributor<'a, E: Debug, P: BasePositionExt<E>> {
+pub struct Distributor<'a, E: Debug, P: BasePositionsExt<E>> {
     pub campaign: &'a Campaign,
-    pub positions_by_id: HashMap<Bytes, P>,
+    pub positions: P,
     pub points_by_owner: HashMap<Address, f64>,
     pub extra_data: E,
     pub reset_after_assignment: bool,
 }
 
-impl<E: Debug, P: BasePositionExt<E>> Distributor<'_, E, P> {
-    pub fn distribute_points(&mut self, time: NaiveDateTime) {
+impl<E: Debug, P: BasePositionsExt<E>> Distributor<'_, E, P> {
+    pub fn distribute_points(&mut self, time: NaiveDateTime) -> anyhow::Result<()> {
         let timestamp = time.and_utc().timestamp();
 
-        for position in self.positions_by_id.values_mut() {
+        for position in self.positions.resolved()? {
             // It's veeery important to run is_active_based_on_extra_data on the P
             // type right now because later on the "position" label gets reassigned
             // to the BasePosition that P wraps. BasePosition's is_active_based_on_extra_data
@@ -73,32 +69,25 @@ impl<E: Debug, P: BasePositionExt<E>> Distributor<'_, E, P> {
 
             *self.points_by_owner.entry(position.owner).or_default() += accrued_points;
         }
+
+        Ok(())
     }
 
-    pub fn position_by_id_mut(&mut self, id: Bytes) -> Entry<Bytes, P> {
-        self.positions_by_id.entry(id)
+    pub fn positions_with_extra_data_mut(&mut self) -> (&mut P, &mut E) {
+        (&mut self.positions, &mut self.extra_data)
     }
 
-    pub fn extra_data_mut(&mut self) -> &mut E {
-        &mut self.extra_data
-    }
+    pub fn finalize(
+        mut self,
+        time: NaiveDateTime,
+    ) -> anyhow::Result<(E, P, HashMap<Address, f64>)> {
+        self.distribute_points(time)?;
 
-    pub fn position_by_id_with_extra_data_mut(&mut self, id: Bytes) -> (Entry<Bytes, P>, &mut E) {
-        (self.positions_by_id.entry(id), &mut self.extra_data)
-    }
-
-    pub fn finalize(mut self, time: NaiveDateTime) -> (E, Vec<P>, HashMap<Address, f64>) {
-        self.distribute_points(time);
-
-        (
-            self.extra_data,
-            self.positions_by_id.into_values().collect(),
-            self.points_by_owner,
-        )
+        Ok((self.extra_data, self.positions, self.points_by_owner))
     }
 }
 
-impl<'a> Distributor<'a, (), BasePosition> {
+impl<'a> Distributor<'a, (), HashMap<Bytes, BasePosition>> {
     pub fn from_base_positions(
         campaign: &'a Campaign,
         positions: Vec<BasePosition>,
@@ -106,7 +95,7 @@ impl<'a> Distributor<'a, (), BasePosition> {
     ) -> Self {
         Self {
             campaign,
-            positions_by_id: positions
+            positions: positions
                 .into_iter()
                 .map(|position| (position.id.clone(), position))
                 .collect(),
@@ -117,20 +106,17 @@ impl<'a> Distributor<'a, (), BasePosition> {
     }
 }
 
-pub type BasePositionsDistributor<'a> = Distributor<'a, (), BasePosition>;
+pub type BasePositionsDistributor<'a> = Distributor<'a, (), HashMap<Bytes, BasePosition>>;
 
-impl<'a> Distributor<'a, ConcentratedLiquidityAmmPool, ConcentratedLiquidityAmmPoolPosition> {
+impl<'a> Distributor<'a, ConcentratedLiquidityAmmPool, ConcentratedLiquidityAmmPoolPositions> {
     pub fn from_concentrated_liquidity_amm_pool_positions(
         campaign: &'a Campaign,
         amm_pool: ConcentratedLiquidityAmmPool,
-        positions: Vec<ConcentratedLiquidityAmmPoolPosition>,
+        positions: ConcentratedLiquidityAmmPoolPositions,
     ) -> Self {
         Self {
             campaign,
-            positions_by_id: positions
-                .into_iter()
-                .map(|position| (position.base.id.clone(), position))
-                .collect(),
+            positions,
             points_by_owner: HashMap::new(),
             extra_data: amm_pool,
             reset_after_assignment: false,
@@ -138,7 +124,9 @@ impl<'a> Distributor<'a, ConcentratedLiquidityAmmPool, ConcentratedLiquidityAmmP
     }
 }
 
-impl<'a> Distributor<'a, FullRangeLiquidityAmmPool, FullRangeLiquidityAmmPoolPosition> {
+impl<'a>
+    Distributor<'a, FullRangeLiquidityAmmPool, HashMap<Bytes, FullRangeLiquidityAmmPoolPosition>>
+{
     pub fn from_full_range_liquidity_amm_pool_positions(
         campaign: &'a Campaign,
         amm_pool: FullRangeLiquidityAmmPool,
@@ -146,7 +134,7 @@ impl<'a> Distributor<'a, FullRangeLiquidityAmmPool, FullRangeLiquidityAmmPoolPos
     ) -> Self {
         Self {
             campaign,
-            positions_by_id: positions
+            positions: positions
                 .into_iter()
                 .map(|position| (position.base.id.clone(), position))
                 .collect(),

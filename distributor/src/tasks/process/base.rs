@@ -1,4 +1,4 @@
-use std::{collections::hash_map::Entry, sync::Arc};
+use std::sync::Arc;
 
 use alloy::primitives::Address;
 use anyhow::Context;
@@ -13,7 +13,7 @@ use crate::{
     protocols_subgraph_registry::ProtocolsSubgraphRegistry,
     types::{
         campaign::{Campaign, CampaignTarget, LiquityCollateralTarget, ProcessedCampaign},
-        positions::BasePosition,
+        positions::{BasePosition, ConcentratedLiquidityAmmPoolPositions},
     },
 };
 
@@ -103,13 +103,13 @@ pub async fn process_base_campaign(
         .context("Could not fetch and process the campaign's stability pool updates")?;
     }
 
-    let (_, updated_debt_positions, distributions) = distributor.finalize(to);
+    let (_, updated_debt_positions, distributions) = distributor.finalize(to)?;
 
     Ok(ProcessedCampaign {
         concentrated_liquidity_amm_pool: None,
         full_range_liquidity_amm_pool: None,
-        base_positions: updated_debt_positions,
-        concentrated_liquidity_amm_pool_positions: vec![],
+        base_positions: updated_debt_positions.into_values().collect(),
+        concentrated_liquidity_amm_pool_positions: ConcentratedLiquidityAmmPoolPositions::default(),
         full_range_liquidity_amm_pool_positions: vec![],
         point_distributions: distributions,
     })
@@ -128,7 +128,9 @@ async fn fetch_and_process_debt_updates(
         .with_context(|| format!("Could not fetch debt updates in range {from} to {to}"))?;
 
     for update in updates.into_iter() {
-        distributor.distribute_points(update.timestamp);
+        distributor.distribute_points(update.timestamp)?;
+
+        let (positions, _) = distributor.positions_with_extra_data_mut();
 
         match update.event {
             LiquityV2MintedDebtUpdateEvent::DebtChange {
@@ -139,10 +141,8 @@ async fn fetch_and_process_debt_updates(
                 let delta = humanize_i256(delta, 18)
                     .context("Could not humanize debt update event's delta")?;
 
-                match distributor.position_by_id_mut(position_id.clone()) {
-                    Entry::Occupied(mut entry) => {
-                        let position = entry.get_mut();
-
+                match positions.get_mut(&position_id) {
+                    Some(position) => {
                         let previous_weight = position.weight;
 
                         position.weight += delta;
@@ -159,24 +159,27 @@ async fn fetch_and_process_debt_updates(
                             position.minimum_weight = position.weight;
                         }
                     }
-                    Entry::Vacant(entry) => {
+                    None => {
                         if delta <= 0.0 {
                             anyhow::bail!("Negative debt position created");
                         }
 
-                        entry.insert(BasePosition {
-                            id: position_id,
-                            owner,
-                            last_accrued_at: update.timestamp,
-                            weight: delta,
-                            minimum_weight: delta,
-                        });
+                        positions.insert(
+                            position_id.clone(),
+                            BasePosition {
+                                id: position_id,
+                                owner,
+                                last_accrued_at: update.timestamp,
+                                weight: delta,
+                                minimum_weight: delta,
+                            },
+                        );
                     }
                 };
             }
             LiquityV2MintedDebtUpdateEvent::TroveTransfer { position_id, to } => {
-                if let Entry::Occupied(entry) = distributor.position_by_id_mut(position_id) {
-                    entry.into_mut().owner = to;
+                if let Some(position) = positions.get_mut(&position_id) {
+                    position.owner = to;
                 }
             }
         }
@@ -203,10 +206,10 @@ async fn fetch_and_process_stability_pool_updates(
         let delta = humanize_i256(update.event.delta, 18)
             .context("Could not humanize debt update event's delta")?;
 
-        match distributor.position_by_id_mut(update.event.position_id.clone()) {
-            Entry::Occupied(mut entry) => {
-                let position = entry.get_mut();
+        let (positions, _) = distributor.positions_with_extra_data_mut();
 
+        match positions.get_mut(&update.event.position_id) {
+            Some(position) => {
                 let previous_weight = position.weight;
 
                 position.weight += delta;
@@ -223,18 +226,21 @@ async fn fetch_and_process_stability_pool_updates(
                     position.minimum_weight = position.weight;
                 }
             }
-            Entry::Vacant(entry) => {
+            None => {
                 if delta <= 0.0 {
                     anyhow::bail!("Negative debt position created");
                 }
 
-                entry.insert(BasePosition {
-                    id: update.event.position_id,
-                    owner: update.event.owner,
-                    last_accrued_at: update.timestamp,
-                    weight: delta,
-                    minimum_weight: delta,
-                });
+                positions.insert(
+                    update.event.position_id.clone(),
+                    BasePosition {
+                        id: update.event.position_id,
+                        owner: update.event.owner,
+                        last_accrued_at: update.timestamp,
+                        weight: delta,
+                        minimum_weight: delta,
+                    },
+                );
             }
         };
     }

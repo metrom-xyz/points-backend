@@ -7,7 +7,7 @@ use metrom_commons::types::amm_pool_id::AmmPoolId;
 use serde::Deserialize;
 
 use super::positions::{
-    BasePosition, ConcentratedLiquidityAmmPool, ConcentratedLiquidityAmmPoolPosition,
+    BasePosition, ConcentratedLiquidityAmmPool, ConcentratedLiquidityAmmPoolPositions,
     FullRangeLiquidityAmmPool, FullRangeLiquidityAmmPoolPosition,
 };
 
@@ -59,7 +59,7 @@ pub struct ProcessedCampaign {
     pub concentrated_liquidity_amm_pool: Option<ConcentratedLiquidityAmmPool>,
     pub full_range_liquidity_amm_pool: Option<FullRangeLiquidityAmmPool>,
     pub base_positions: Vec<BasePosition>,
-    pub concentrated_liquidity_amm_pool_positions: Vec<ConcentratedLiquidityAmmPoolPosition>,
+    pub concentrated_liquidity_amm_pool_positions: ConcentratedLiquidityAmmPoolPositions,
     pub full_range_liquidity_amm_pool_positions: Vec<FullRangeLiquidityAmmPoolPosition>,
     pub point_distributions: HashMap<Address, f64>,
 }

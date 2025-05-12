@@ -10,7 +10,7 @@ use crate::{
     protocols_subgraph_registry::ProtocolsSubgraphRegistry,
     types::{
         campaign::{Campaign, ProcessedCampaign},
-        positions::BasePosition,
+        positions::{BasePosition, ConcentratedLiquidityAmmPoolPositions},
     },
 };
 
@@ -51,7 +51,9 @@ pub async fn process_amm_pool_net_swap_volume_campaign(
         .await?;
 
     for swap in swaps.into_iter() {
-        distributor.distribute_points(swap.timestamp);
+        distributor.distribute_points(swap.timestamp)?;
+
+        let (positions, _) = distributor.positions_with_extra_data_mut();
 
         let volume_delta = if swap.token_in == target_token_address {
             // selling the target token here
@@ -64,27 +66,25 @@ pub async fn process_amm_pool_net_swap_volume_campaign(
         };
         let volume_delta = volume_delta * target_token_usd_price;
 
-        let position = distributor
-            .position_by_id_mut(swap.from.0.into())
-            .or_insert(BasePosition {
-                id: swap.from.0.into(),
-                owner: swap.from,
-                last_accrued_at: swap.timestamp,
-                weight: 0.0,
-                minimum_weight: 0.0,
-            });
+        let position = positions.entry(swap.from.0.into()).or_insert(BasePosition {
+            id: swap.from.0.into(),
+            owner: swap.from,
+            last_accrued_at: swap.timestamp,
+            weight: 0.0,
+            minimum_weight: 0.0,
+        });
 
         position.weight += volume_delta;
         position.minimum_weight += volume_delta;
     }
 
-    let (_, updated_positions, distributions) = distributor.finalize(to);
+    let (_, updated_positions, distributions) = distributor.finalize(to)?;
 
     Ok(ProcessedCampaign {
         concentrated_liquidity_amm_pool: None,
         full_range_liquidity_amm_pool: None,
-        base_positions: updated_positions,
-        concentrated_liquidity_amm_pool_positions: vec![],
+        base_positions: updated_positions.into_values().collect(),
+        concentrated_liquidity_amm_pool_positions: ConcentratedLiquidityAmmPoolPositions::default(),
         full_range_liquidity_amm_pool_positions: vec![],
         point_distributions: distributions,
     })
