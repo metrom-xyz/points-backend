@@ -7,9 +7,9 @@ use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
     subgraphs::amms::{
         croc::CrocSubgraphClient, curve::CurveSubgraphClient, nuri::NuriSubgraphClient,
-        velodrome::VelodromeSubgraphClient, ConcentratedLiquidityAmmSubgraphClientExt,
-        FullRangeLiquidityAmmSubgraphClientExt, MixedLiquidityAmmSubgraphClientExt,
-        SwapsAmmSubgraphClient,
+        uniswap_v3::UniswapV3SubgraphClient, velodrome::VelodromeSubgraphClient,
+        ConcentratedLiquidityAmmSubgraphClientExt, FullRangeLiquidityAmmSubgraphClientExt,
+        MixedLiquidityAmmSubgraphClientExt, SwapsAmmSubgraphClient,
     },
 };
 
@@ -32,6 +32,12 @@ impl ProtocolsSubgraphRegistry {
             SupportedAmm::Croc => {
                 self.concentrated_liquidity_amms
                     .insert(dex.clone(), Box::new(CrocSubgraphClient::new(dex, url)?));
+            }
+            SupportedAmm::UniswapV3 => {
+                self.concentrated_liquidity_amms.insert(
+                    dex.clone(),
+                    Box::new(UniswapV3SubgraphClient::new(dex, url)?),
+                );
             }
             SupportedAmm::Curve => {
                 self.full_range_liquidity_amms.insert(

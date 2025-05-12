@@ -47,7 +47,7 @@ pub async fn process_amm_pool_liquidity_campaign(
     invert_tokens: bool,
 ) -> anyhow::Result<ProcessedCampaign> {
     match amm {
-        SupportedAmm::Croc => {
+        SupportedAmm::Croc | SupportedAmm::UniswapV3 => {
             process_concentrated_amm_pool_liquidity_campaign(
                 db.clone(),
                 protocols_subgraph_registry
