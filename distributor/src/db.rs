@@ -552,13 +552,7 @@ impl Db {
             .get()
             .await?
             .query_typed(
-                "SELECT
-                    owner,
-                    last_accrued_at,
-                    weight,
-                    minimum_weight,
-                    liquidity,
-                    strategy_id
+                "SELECT owner, last_accrued_at, liquidity, strategy_id
                 FROM alm_strategy_positions
                 WHERE chain_id = $1
                     AND campaign_id = $2
