@@ -1,6 +1,6 @@
 CREATE TABLE alm_strategy_positions(
     chain_id INTEGER NOT NULL,
-    campaign_id BYTEA NOT NULL,
+    campaign_id INTEGER NOT NULL,
     owner BYTEA NOT NULL,
     last_accrued_at TIMESTAMP(0) NOT NULL,
     liquidity NUMERIC NOT NULL,
