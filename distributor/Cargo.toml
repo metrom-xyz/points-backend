@@ -1,6 +1,6 @@
 [package]
 name = "distributor"
-version = "1.10.1"
+version = "1.10.2"
 edition = "2021"
 rust-version.workspace = true
 
@@ -13,8 +13,8 @@ commons = { path = "../commons" }
 cynic = "3.9.1"
 deadpool-postgres = "0.14.1"
 futures = "0.3.31"
-metrom-commons = "1.19.0"
-metrom-resolver-client = "0.3.8"
+metrom-commons = "1.19.1"
+metrom-resolver-client = "0.3.9"
 reqwest = { version = "0.12.12", features = ["json"] }
 ruint = "1.12.4"
 serde = { version = "1.0.217", features = ["derive"] }
