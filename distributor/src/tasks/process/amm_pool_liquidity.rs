@@ -210,15 +210,12 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
     amm_pool: ConcentratedLiquidityAmmPool,
     positions: ConcentratedLiquidityAmmPoolPositions,
 ) -> anyhow::Result<ProcessedCampaign> {
-    println!("POSITIONS: {:?}", positions);
-
     let mut distributor =
         Distributor::from_concentrated_liquidity_amm_pool_positions(campaign, amm_pool, positions);
 
     let updates = amm_subgraph_client
         .fetch_pool_updates_in_range(pool_id, from, to)
         .await?;
-    println!("UPDATES: {:?}", updates);
 
     for update in updates.into_iter() {
         distributor.distribute_points(update.timestamp)?;

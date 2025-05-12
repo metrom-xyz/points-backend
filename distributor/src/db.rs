@@ -559,7 +559,7 @@ impl Db {
                     AND strategy_id IN (SELECT UNNEST($3::BYTEA[]))",
                 &[
                     (&chain_id, Type::INT4),
-                    (&campaign_id, Type::BYTEA),
+                    (&campaign_id, Type::INT4),
                     (&alm_strategy_ids, Type::BYTEA_ARRAY),
                 ],
             )
