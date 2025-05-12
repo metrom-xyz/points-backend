@@ -2089,7 +2089,7 @@ dependencies = [
 
 [[package]]
 name = "distributor"
-version = "1.10.2"
+version = "1.10.3"
 dependencies = [
  "alloy 0.11.1",
  "anyhow",
