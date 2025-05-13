@@ -6,10 +6,10 @@ resolver_url: http://foo.bar
 chains:
   11155111:
     subgraph_urls:
-      blocks: https://api.studio.thegraph.com/query/68570/metrom-sepolia-blocks/version/latest
       liquity_v2s:
         liquity: https://api.studio.thegraph.com/query/68570/metrom-liquity-sepolia/version/latest
       dexes:
+    defillama_ids:
     campaigns:
       - id: 1
         brand: liquity
@@ -22,11 +22,11 @@ chains:
         multiplier: 1
   534352:
     subgraph_urls:
-      blocks: https://api.studio.thegraph.com/query/68570/metrom-scroll-blocks/version/latest
       liquity_v2s:
       dexes:
         ambient:
           croc: https://api.studio.thegraph.com/query/68570/metrom-croc-scroll/version/latest
+    defillama_ids:
     campaigns:
       - id: 2
         brand: liquity
@@ -36,8 +36,6 @@ chains:
           type: amm-pool-liquidity
           amm: croc
           dex: ambient
-          pool_id:
-            type: b256
-            value: "0x8d1b0660185af3fea984846dd30f1a2c011856e7f1226367105e9983aa600461"
+          pool_id: "0x8d1b0660185af3fea984846dd30f1a2c011856e7f1226367105e9983aa600461"
         interval_seconds: 300
         multiplier: 2
