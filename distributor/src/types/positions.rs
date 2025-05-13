@@ -176,18 +176,6 @@ pub struct ConcentratedLiquidityAmmPoolPositions {
     resolved_alm_positions: Vec<ConcentratedLiquidityAmmPoolPosition>,
 }
 
-impl From<Vec<ConcentratedLiquidityAmmPoolPosition>> for ConcentratedLiquidityAmmPoolPositions {
-    fn from(value: Vec<ConcentratedLiquidityAmmPoolPosition>) -> Self {
-        Self {
-            standalone: value
-                .into_iter()
-                .map(|pos| (pos.base.id.clone(), pos))
-                .collect(),
-            ..Default::default()
-        }
-    }
-}
-
 impl ConcentratedLiquidityAmmPoolPositions {
     pub fn insert_concentrated(&mut self, position: ConcentratedLiquidityAmmPoolPosition) {
         if let Some(ref alm_strategy_id) = position.alm_strategy_id {
@@ -211,10 +199,6 @@ impl ConcentratedLiquidityAmmPoolPositions {
         }
 
         Ok(())
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.standalone.is_empty() && self.alm_strategies.is_empty()
     }
 
     pub fn alm_strategy_ids(&self) -> Vec<Bytes> {
@@ -298,18 +282,16 @@ impl ConcentratedLiquidityAmmPoolPositions {
         Vec<ConcentratedLiquidityAmmPoolPosition>,
         Vec<AlmStrategyPosition>,
     ) {
+        let mut concentrated_positions: Vec<ConcentratedLiquidityAmmPoolPosition> =
+            self.standalone.into_values().collect();
         let mut alm_strategy_positions = vec![];
 
         for alm_strategy in self.alm_strategies.into_values() {
-            for (_, position) in alm_strategy.positions.into_iter() {
-                alm_strategy_positions.push(position);
-            }
+            concentrated_positions.extend(alm_strategy.underlying_positions.into_values());
+            alm_strategy_positions.extend(alm_strategy.positions.into_values());
         }
 
-        (
-            self.standalone.into_values().collect(),
-            alm_strategy_positions,
-        )
+        (concentrated_positions, alm_strategy_positions)
     }
 }
 
