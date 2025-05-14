@@ -14,10 +14,9 @@ use crate::{
         },
         config::CampaignConfig,
         positions::{
-            AlmStrategyPosition, BasePosition, ConcentratedLiquidityAmmPool,
-            ConcentratedLiquidityAmmPoolPosition, ConcentratedLiquidityAmmPoolPositions,
-            FullRangeLiquidityAmmPool, FullRangeLiquidityAmmPoolPosition, TokenAddressWithDecimals,
-            TokenAddressWithTvl,
+            BasePosition, ConcentratedLiquidityAmmPool, ConcentratedLiquidityAmmPoolPosition,
+            ConcentratedLiquidityAmmPoolPositions, FullRangeLiquidityAmmPool,
+            FullRangeLiquidityAmmPoolPosition, TokenAddressWithDecimals, TokenAddressWithTvl,
         },
     },
 };
@@ -552,7 +551,13 @@ impl Db {
             .get()
             .await?
             .query_typed(
-                "SELECT owner, last_accrued_at, liquidity, strategy_id
+                "SELECT
+                    owner,
+                    last_accrued_at,
+                    weight,
+                    minimum_weight,
+                    liquidity,
+                    strategy_id
                 FROM alm_strategy_positions
                 WHERE chain_id = $1
                     AND campaign_id = $2
@@ -568,12 +573,14 @@ impl Db {
         for row in rows.into_iter() {
             let alm_strategy_id: Vec<u8> = row.try_get("strategy_id")?;
 
-            positions.insert_alm_strategy_position(AlmStrategyPosition {
-                owner: Address(row.try_get("owner")?),
-                last_accrued_at: row.try_get("last_accrued_at")?,
-                liquidity: row.try_get("liquidity")?,
-                strategy_id: Bytes::from(alm_strategy_id),
-            })?;
+            positions.insert_alm_strategy_position(
+                Address(row.try_get("owner")?),
+                row.try_get("last_accrued_at")?,
+                Some(row.try_get("weight")?),
+                Some(row.try_get("minimum_weight")?),
+                row.try_get("liquidity")?,
+                Bytes::from(alm_strategy_id),
+            )?;
         }
 
         Ok(Some((amm_pool, positions)))
@@ -925,6 +932,8 @@ impl Db {
         struct UpdateAlmStrategyPositionsParams<'a> {
             pub owners: Vec<FixedBytes<20>>,
             pub last_accrued_ats: Vec<NaiveDateTime>,
+            pub weights: Vec<f64>,
+            pub minimum_weights: Vec<f64>,
             pub liquidities: Vec<U256>,
             pub strategy_ids: Vec<&'a [u8]>,
         }
@@ -934,12 +943,16 @@ impl Db {
                 UpdateAlmStrategyPositionsParams {
                     owners: vec![],
                     last_accrued_ats: vec![],
+                    weights: vec![],
+                    minimum_weights: vec![],
                     liquidities: vec![],
                     strategy_ids: vec![],
                 },
                 |mut acc, position| {
-                    acc.owners.push(position.owner.0);
-                    acc.last_accrued_ats.push(position.last_accrued_at);
+                    acc.owners.push(position.base.owner.0);
+                    acc.last_accrued_ats.push(position.base.last_accrued_at);
+                    acc.weights.push(position.base.weight);
+                    acc.minimum_weights.push(position.base.minimum_weight);
                     acc.liquidities.push(position.liquidity);
                     acc.strategy_ids.push(&*position.strategy_id.0);
 
@@ -954,6 +967,8 @@ impl Db {
                         campaign_id,
                         owner,
                         last_accrued_at,
+                        weight,
+                        minimum_weight,
                         liquidity,
                         strategy_id
                     )
@@ -962,16 +977,22 @@ impl Db {
                         $2,
                         owner,
                         last_accrued_at,
+                        weight,
+                        minimum_weight,
                         liquidity,
                         strategy_id
                     FROM UNNEST (
                         $3::BYTEA[],
                         $4::TIMESTAMP[],
-                        $5::NUMERIC[],
-                        $6::BYTEA[]
+                        $5::DOUBLE PRECISION[],
+                        $6::DOUBLE PRECISION[],
+                        $7::NUMERIC[],
+                        $8::BYTEA[]
                     ) AS t(
                         owner,
                         last_accrued_at,
+                        weight,
+                        minimum_weight,
                         liquidity,
                         strategy_id
                     )
@@ -982,15 +1003,19 @@ impl Db {
                     )
                     DO UPDATE
                     SET
-                        liquidity = EXCLUDED.liquidity,
                         owner = EXCLUDED.owner,
+                        liquidity = EXCLUDED.liquidity,
                         last_accrued_at = EXCLUDED.last_accrued_at,
+                        weight = EXCLUDED.weight,
+                        minimum_weight = EXCLUDED.minimum_weight,
                         strategy_id = EXCLUDED.strategy_id",
                     &[
                         &updated_campaign.chain_id,
                         &updated_campaign.id,
                         &params.owners,
                         &params.last_accrued_ats,
+                        &params.weights,
+                        &params.minimum_weights,
                         &params.liquidities,
                         &params.strategy_ids,
                     ],

@@ -8,7 +8,7 @@ use crate::{
     types::{
         campaign::Campaign,
         positions::{
-            BasePosition, BasePositionExt, BasePositionsExt, ConcentratedLiquidityAmmPool,
+            BasePosition, BasePositionsExt, ConcentratedLiquidityAmmPool,
             ConcentratedLiquidityAmmPoolPositions, FullRangeLiquidityAmmPool,
             FullRangeLiquidityAmmPoolPosition,
         },
@@ -29,35 +29,27 @@ impl<E: Debug, P: BasePositionsExt<E>> Distributor<'_, E, P> {
         let timestamp = time.and_utc().timestamp();
 
         for position in self.positions.resolved()? {
-            // It's veeery important to run is_active_based_on_extra_data on the P
-            // type right now because later on the "position" label gets reassigned
-            // to the BasePosition that P wraps. BasePosition's is_active_based_on_extra_data
-            // function always returns true, so by making that mistake we would bypass
-            // any extra-data based validation logic. That's why we do this right now.
-            let position_active_based_on_extra_data =
-                position.is_active_based_on_extra_data(&self.extra_data);
-
-            let position = position.base_mut();
-            if !position_active_based_on_extra_data
-                || position.minimum_weight == 0.0
-                || DEFAULT_BLACKLISTED_ADDRESSES.contains(&position.owner)
+            if !position.is_active_based_on_extra_data(&self.extra_data)
+                || position.minimum_weight() == 0.0
+                || DEFAULT_BLACKLISTED_ADDRESSES.contains(&position.owner())
             {
                 continue;
             }
             let accrual_interval =
-                (timestamp - position.last_accrued_at.and_utc().timestamp()) as i32;
+                (timestamp - position.last_accrued_at().and_utc().timestamp()) as i32;
 
             let mut accrued_points = 0.0;
 
             for _ in 0..(accrual_interval / self.campaign.interval_seconds) {
-                accrued_points += position.minimum_weight.max(0.0) * self.campaign.multiplier;
-                position.last_accrued_at +=
-                    Duration::from_secs(self.campaign.interval_seconds as u64);
+                accrued_points += position.minimum_weight().max(0.0) * self.campaign.multiplier;
+                position.set_last_accrued_at(
+                    position.last_accrued_at()
+                        + Duration::from_secs(self.campaign.interval_seconds as u64),
+                );
                 if self.reset_after_assignment {
-                    position.weight = 0.0;
-                    position.minimum_weight = 0.0;
+                    position.fully_reset();
                 } else {
-                    position.minimum_weight = position.weight;
+                    position.reset_minimum_weight();
                 }
             }
 
@@ -67,7 +59,7 @@ impl<E: Debug, P: BasePositionsExt<E>> Distributor<'_, E, P> {
                 continue;
             }
 
-            *self.points_by_owner.entry(position.owner).or_default() += accrued_points;
+            *self.points_by_owner.entry(position.owner()).or_default() += accrued_points;
         }
 
         Ok(())

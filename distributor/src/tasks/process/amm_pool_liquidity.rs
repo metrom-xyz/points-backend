@@ -21,9 +21,9 @@ use crate::{
     types::{
         campaign::{Campaign, ProcessedCampaign},
         positions::{
-            AlmStrategyPosition, ConcentratedLiquidityAmmPool,
-            ConcentratedLiquidityAmmPoolPosition, ConcentratedLiquidityAmmPoolPositions,
-            FullRangeLiquidityAmmPool, FullRangeLiquidityAmmPoolPosition,
+            ConcentratedLiquidityAmmPool, ConcentratedLiquidityAmmPoolPosition,
+            ConcentratedLiquidityAmmPoolPositions, FullRangeLiquidityAmmPool,
+            FullRangeLiquidityAmmPoolPosition,
         },
     },
     utils::{concentrated_amm_pool_position_weight, full_range_amm_pool_position_weight},
@@ -141,7 +141,7 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
             );
         }
 
-        for (strategy_id, strategy) in raw_positions.alm_strategies.into_iter() {
+        for strategy in raw_positions.alm_strategies.into_values() {
             for (_, position) in strategy.underlying_positions.into_iter() {
                 positions.insert_concentrated(
                     ConcentratedLiquidityAmmPoolPosition::new_without_usd_value(
@@ -160,14 +160,18 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
             }
 
             for (_, position) in strategy.positions.into_iter() {
-                positions.insert_alm_strategy_position(AlmStrategyPosition {
-                    owner: position.owner,
-                    last_accrued_at: campaign.from,
-                    liquidity: position.liquidity,
-                    strategy_id: strategy_id.clone(),
-                })?;
+                positions.insert_alm_strategy_position(
+                    position.owner,
+                    campaign.from,
+                    None,
+                    None,
+                    position.liquidity,
+                    position.strategy_id,
+                )?;
             }
         }
+
+        positions.update_alm_weights(campaign.from)?;
 
         (amm_pool, positions)
     } else {
@@ -322,12 +326,14 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
                             format!("Negative delta for new ALM position for owner {}", owner)
                         })?;
 
-                        alm_strategy.insert_position(AlmStrategyPosition {
+                        positions.insert_alm_strategy_position(
                             owner,
-                            last_accrued_at: update.timestamp,
-                            liquidity: resolved_delta,
+                            update.timestamp,
+                            None,
+                            None,
+                            resolved_delta,
                             strategy_id,
-                        });
+                        )?;
                     }
                 }
             }
@@ -347,16 +353,20 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
                     if let Some(position) = alm_strategy.position_by_owner(&to) {
                         position.liquidity += amount;
                     } else {
-                        alm_strategy.insert_position(AlmStrategyPosition {
-                            owner: to,
-                            last_accrued_at: update.timestamp,
-                            liquidity: amount,
+                        positions.insert_alm_strategy_position(
+                            to,
+                            update.timestamp,
+                            None,
+                            None,
+                            amount,
                             strategy_id,
-                        });
+                        )?;
                     }
                 }
             }
         }
+
+        positions.update_alm_weights(update.timestamp)?;
     }
 
     let (amm_pool, updated_amm_pool_positions, distributions) = distributor.finalize(to)?;
@@ -595,7 +605,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
                     );
                 }
 
-                for (strategy_id, alm_strategy) in raw_positions.alm_strategies {
+                for alm_strategy in raw_positions.alm_strategies.into_values() {
                     for (_, raw_position) in alm_strategy.underlying_positions {
                         positions.insert_concentrated(
                             ConcentratedLiquidityAmmPoolPosition::new_without_usd_value(
@@ -614,14 +624,18 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
                     }
 
                     for (_, position) in alm_strategy.positions {
-                        positions.insert_alm_strategy_position(AlmStrategyPosition {
-                            owner: position.owner,
-                            last_accrued_at: campaign.from,
-                            liquidity: position.liquidity,
-                            strategy_id: strategy_id.clone(),
-                        })?;
+                        positions.insert_alm_strategy_position(
+                            position.owner,
+                            campaign.from,
+                            None,
+                            None,
+                            position.liquidity,
+                            position.strategy_id,
+                        )?;
                     }
                 }
+
+                positions.update_alm_weights(campaign.from)?;
 
                 AmmPoolAndPositions::Concentrated((amm_pool, positions))
             }
@@ -692,7 +706,8 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
 
 #[cfg(test)]
 mod test {
-    use alloy::primitives::{Address, Bytes};
+    use alloy::primitives::{Address, Bytes, I256};
+    use metrom_commons::types::updates::Update;
 
     use super::*;
 
@@ -734,6 +749,8 @@ mod test {
             }),*],
             alm_strategy_positions: [$({
                 owner: $alm_strategy_position_owner:expr,
+                weight: $alm_strategy_position_weight:expr,
+                minimum_weight: $alm_strategy_position_minimum_weight:expr,
                 liquidity: $alm_strategy_position_liquidity:expr,
                 strategy_id: $alm_strategy_position_strategy_id:expr,
             }),*],
@@ -755,7 +772,7 @@ mod test {
                     base: BasePosition {
                         id: id.into(),
                         owner: $position_owner,
-                        last_accrued_at: chrono::DateTime::from_timestamp($campaign_from, 0).unwrap().naive_utc(),
+                        last_accrued_at: from,
                         weight: $position_weight,
                         minimum_weight: $position_minimum_weight,
                     },
@@ -766,13 +783,17 @@ mod test {
                 });
             )*
             $(
-                positions.insert_alm_strategy_position(AlmStrategyPosition {
-                    owner: $alm_strategy_position_owner,
-                    last_accrued_at: chrono::DateTime::from_timestamp($campaign_from, 0).unwrap().naive_utc(),
-                    liquidity: $alm_strategy_position_liquidity,
-                    strategy_id: $alm_strategy_position_strategy_id
-                }).unwrap();
+                positions.insert_alm_strategy_position(
+                    $alm_strategy_position_owner,
+                    from,
+                    None,
+                    None,
+                    $alm_strategy_position_liquidity,
+                    $alm_strategy_position_strategy_id
+                ).unwrap();
             )*
+
+            positions.update_alm_weights(from).unwrap();
 
             let amm_pool = ConcentratedLiquidityAmmPool {
                 token0: TokenAddressWithDecimals {
@@ -1194,13 +1215,17 @@ mod test {
             alm_strategy_positions: [
                 {
                     owner: third_owner,
+                    weight: 200.0,
+                    minimum_weight: 200.0,
                     liquidity: U256::from_str_radix("200000", 10).unwrap(),
                     strategy_id: alm_strategy_id.clone(),
                 },
                 {
                     owner: fourth_owner,
+                    weight: 800.0,
+                    minimum_weight: 800.0,
                     liquidity: U256::from_str_radix("800000", 10).unwrap(),
-                    strategy_id: alm_strategy_id,
+                    strategy_id: alm_strategy_id.clone(),
                 }
             ],
             updates: [],
@@ -1208,6 +1233,77 @@ mod test {
                 { account: first_owner, amount: 4000.0 },
                 { account: third_owner, amount: 800.0 },
                 { account: fourth_owner, amount: 3200.0 }
+            ]
+        });
+
+        test_concentrated_liquidity_scenario!({
+            campaign: {
+                from: 0,
+                to: 15,
+                interval_seconds: 5,
+                multiplier: 1.0
+            },
+            amm_pool: {
+                token0: {
+                    address: Address::random(),
+                    decimals: 18
+                },
+                token1: {
+                    address: Address::random(),
+                    decimals: 18
+                },
+                tick: 0
+            },
+            positions: [
+                {
+                    owner: first_owner,
+                    weight: 1000.0,
+                    minimum_weight: 1000.0,
+                    lower_tick: -10,
+                    upper_tick: 10,
+                    liquidity: U256::ZERO,
+                    alm_strategy_id: None
+                },
+                {
+                    owner: second_owner,
+                    weight: 1000.0,
+                    minimum_weight: 1000.0,
+                    lower_tick: -10,
+                    upper_tick: 10,
+                    liquidity: U256::ZERO,
+                    alm_strategy_id: Some(alm_strategy_id.clone())
+                }
+            ],
+            alm_strategy_positions: [
+                {
+                    owner: third_owner,
+                    weight: 200.0,
+                    minimum_weight: 200.0,
+                    liquidity: U256::from_str_radix("200000", 10).unwrap(),
+                    strategy_id: alm_strategy_id.clone(),
+                },
+                {
+                    owner: fourth_owner,
+                    weight: 800.0,
+                    minimum_weight: 800.0,
+                    liquidity: U256::from_str_radix("800000", 10).unwrap(),
+                    strategy_id: alm_strategy_id.clone(),
+                }
+            ],
+            updates: [
+                Update {
+                    timestamp: chrono::DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    event: ConcentratedAmmPoolUpdateEvent::AlmLiquidityChange {
+                        strategy_id: alm_strategy_id.clone(),
+                        owner: third_owner,
+                        delta: I256::from_dec_str("600000").unwrap(),
+                    }
+                }
+            ],
+            distributions: [
+                { account: first_owner, amount: 3000.0 },
+                { account: third_owner, amount: 900.0 },
+                { account: fourth_owner, amount: 1800.0 }
             ]
         });
     }
