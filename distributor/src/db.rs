@@ -290,7 +290,7 @@ impl Db {
                     $3::VARCHAR[],
                     $4::VARCHAR[],
                     $5::BYTEA[],
-                    $6::BOOLEAN[]
+                    $6::BOOLEAN[],
                     $7::BYTEA[]
                 )
                 AS t(
