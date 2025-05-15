@@ -174,6 +174,7 @@ async fn update_campaign(
             &target.dex,
             target.pool_id,
             target.invert_tokens,
+            target.weight_target_token,
         )
         .await
         .with_context(|| {

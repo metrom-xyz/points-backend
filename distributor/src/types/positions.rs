@@ -145,6 +145,7 @@ impl ConcentratedLiquidityAmmPoolPosition {
     pub fn new_without_usd_value(
         amm_pool: &ConcentratedLiquidityAmmPool,
         invert_tokens: bool,
+        weight_target_token: Option<Address>,
         resolved_token_prices: Arc<HashMap<Address, f64>>,
         id: Bytes,
         owner: Address,
@@ -172,6 +173,7 @@ impl ConcentratedLiquidityAmmPoolPosition {
             &position,
             amm_pool,
             invert_tokens,
+            weight_target_token,
             resolved_token_prices,
         )?;
         position.base.weight = weight;

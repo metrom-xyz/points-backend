@@ -45,6 +45,7 @@ pub async fn process_amm_pool_liquidity_campaign(
     dex: &String,
     pool_id: AmmPoolId,
     invert_tokens: bool,
+    weight_target_token: Option<Address>,
 ) -> anyhow::Result<ProcessedCampaign> {
     match amm {
         SupportedAmm::Croc | SupportedAmm::UniswapV3 => {
@@ -60,6 +61,7 @@ pub async fn process_amm_pool_liquidity_campaign(
                 to,
                 pool_id,
                 invert_tokens,
+                weight_target_token,
             )
             .await
         }
@@ -91,6 +93,7 @@ pub async fn process_amm_pool_liquidity_campaign(
                 to,
                 pool_id,
                 invert_tokens,
+                weight_target_token,
             )
             .await
         }
@@ -108,6 +111,7 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
     to: NaiveDateTime,
     pool_id: AmmPoolId,
     invert_tokens: bool,
+    weight_target_token: Option<Address>,
 ) -> anyhow::Result<ProcessedCampaign> {
     let (amm_pool, positions) = if let Some(activation_block) = activation_block {
         let (amm_pool, raw_positions) = try_join!(
@@ -129,6 +133,7 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
                 ConcentratedLiquidityAmmPoolPosition::new_without_usd_value(
                     &amm_pool,
                     invert_tokens,
+                    weight_target_token,
                     resolved_token_prices.clone(),
                     position.id.clone(),
                     position.owner,
@@ -147,6 +152,7 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
                     ConcentratedLiquidityAmmPoolPosition::new_without_usd_value(
                         &amm_pool,
                         invert_tokens,
+                        weight_target_token,
                         resolved_token_prices.clone(),
                         position.id.clone(),
                         position.owner,
@@ -196,6 +202,7 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
         to,
         pool_id,
         invert_tokens,
+        weight_target_token,
         amm_pool,
         positions,
     )
@@ -211,6 +218,7 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
     to: NaiveDateTime,
     pool_id: AmmPoolId,
     invert_tokens: bool,
+    weight_target_token: Option<Address>,
     amm_pool: ConcentratedLiquidityAmmPool,
     positions: ConcentratedLiquidityAmmPoolPositions,
 ) -> anyhow::Result<ProcessedCampaign> {
@@ -260,6 +268,7 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
                             position,
                             amm_pool,
                             invert_tokens,
+                            weight_target_token,
                             resolved_token_prices.clone(),
                         )?;
 
@@ -279,6 +288,7 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
                             ConcentratedLiquidityAmmPoolPosition::new_without_usd_value(
                                 amm_pool,
                                 invert_tokens,
+                                weight_target_token,
                                 resolved_token_prices.clone(),
                                 position_id,
                                 owner,
@@ -558,6 +568,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
     to: NaiveDateTime,
     pool_id: AmmPoolId,
     invert_tokens: bool,
+    weight_target_token: Option<Address>,
 ) -> anyhow::Result<ProcessedCampaign> {
     enum AmmPoolAndPositions {
         Concentrated(
@@ -593,6 +604,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
                         ConcentratedLiquidityAmmPoolPosition::new_without_usd_value(
                             &amm_pool,
                             invert_tokens,
+                            weight_target_token,
                             resolved_token_prices.clone(),
                             raw_position.id.clone(),
                             raw_position.owner,
@@ -611,6 +623,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
                             ConcentratedLiquidityAmmPoolPosition::new_without_usd_value(
                                 &amm_pool,
                                 invert_tokens,
+                                weight_target_token,
                                 resolved_token_prices.clone(),
                                 raw_position.id.clone(),
                                 raw_position.owner,
@@ -683,6 +696,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
                 to,
                 pool_id,
                 invert_tokens,
+                weight_target_token,
                 amm_pool,
                 positions,
             )
@@ -819,6 +833,7 @@ mod test {
 
             let pool_id = AmmPoolId::B256(alloy::primitives::B256::random());
             let invert_tokens = false;
+            let weight_target_token = None;
             let mut amm_subgraph_client = CrocSubgraphClient::default();
             amm_subgraph_client.expect_fetch_pool_updates_in_range()
                 .times(1)
@@ -855,7 +870,8 @@ mod test {
                         dex: dex.clone(),
                         amm,
                         pool_id,
-                        invert_tokens
+                        invert_tokens,
+                        weight_target_token
                     }),
                     interval_seconds: $campaign_interval_seconds,
                     multiplier: $campaign_multiplier,
@@ -867,7 +883,8 @@ mod test {
                 amm,
                 &dex,
                 pool_id,
-                invert_tokens
+                invert_tokens,
+                weight_target_token
             )
             .await
             .unwrap();

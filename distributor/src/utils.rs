@@ -16,6 +16,7 @@ pub fn concentrated_amm_pool_position_weight(
     position: &ConcentratedLiquidityAmmPoolPosition,
     amm_pool: &ConcentratedLiquidityAmmPool,
     invert_tokens: bool,
+    weight_target_token: Option<Address>,
     resolved_token_prices: Arc<HashMap<Address, f64>>,
 ) -> anyhow::Result<f64> {
     let token0_usd_price = *resolved_token_prices
@@ -59,7 +60,25 @@ pub fn concentrated_amm_pool_position_weight(
         } as u8,
     )?;
 
-    Ok((token0_tvl * token0_usd_price) + (token1_tvl * token1_usd_price))
+    let token0_usd_tvl = token0_tvl * token0_usd_price;
+    let token1_usd_tvl = token1_tvl * token1_usd_price;
+
+    if let Some(weight_target_token) = weight_target_token {
+        if weight_target_token == amm_pool.token0.address {
+            Ok(token0_usd_tvl)
+        } else if weight_target_token == amm_pool.token1.address {
+            Ok(token1_usd_tvl)
+        } else {
+            anyhow::bail!(
+                "A weight target token was specified ({}) but it's not in the targeted pool, which contains {} and {}",
+                weight_target_token,
+                amm_pool.token0.address,
+                amm_pool.token1.address
+            );
+        }
+    } else {
+        Ok(token0_usd_tvl + token1_usd_tvl)
+    }
 }
 
 pub fn full_range_amm_pool_position_weight(
