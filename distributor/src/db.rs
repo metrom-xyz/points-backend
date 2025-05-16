@@ -1213,10 +1213,11 @@ impl Db {
             transaction
                 .execute(
                     "INSERT INTO full_range_liquidity_amm_pool_tokens(chain_id, campaign_id, address, tvl)
-                    VALUES ($1, $2, address, tvl)
-                    FROM UNNEST ($3::BYTEA[], $4::DOUBLE PRECISION[])
+                    SELECT $1, $2, address, tvl
+                    FROM UNNEST($3::BYTEA[], $4::DOUBLE PRECISION[])
                     AS t(address, tvl)
-                    ON CONFLICT (chain_id, campaign_id) DO UPDATE SET tvl = EXCLUDED.tvl",
+                    ON CONFLICT (chain_id, campaign_id, address)
+                    DO UPDATE SET tvl = EXCLUDED.tvl;",
                     &[
                         &updated_campaign.chain_id,
                         &updated_campaign.id,
