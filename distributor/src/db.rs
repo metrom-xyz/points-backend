@@ -1128,7 +1128,7 @@ impl Db {
                         $5::TIMESTAMP[],
                         $6::DOUBLE PRECISION[],
                         $7::DOUBLE PRECISION[],
-                        $10::NUMERIC[]
+                        $8::NUMERIC[]
                     )
                     AS t(
                         id,
