@@ -1216,7 +1216,7 @@ impl Db {
                     SELECT $1, $2, address, tvl
                     FROM UNNEST($3::BYTEA[], $4::DOUBLE PRECISION[])
                     AS t(address, tvl)
-                    ON CONFLICT (chain_id, campaign_id, address)
+                    ON CONFLICT (chain_id, campaign_id)
                     DO UPDATE SET tvl = EXCLUDED.tvl;",
                     &[
                         &updated_campaign.chain_id,
