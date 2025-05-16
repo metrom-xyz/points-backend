@@ -1216,7 +1216,7 @@ impl Db {
                     SELECT $1, $2, address, tvl
                     FROM UNNEST($3::BYTEA[], $4::DOUBLE PRECISION[])
                     AS t(address, tvl)
-                    ON CONFLICT (chain_id, campaign_id)
+                    ON CONFLICT (chain_id, campaign_id, address)
                     DO UPDATE SET tvl = EXCLUDED.tvl;",
                     &[
                         &updated_campaign.chain_id,
@@ -1226,7 +1226,7 @@ impl Db {
                     ],
                 )
                 .await
-                .context("Could not store full range liquidity AMM pool TVLs")?;
+                .context("Could not store full range liquidity AMM pool tokens")?;
         }
 
         transaction
