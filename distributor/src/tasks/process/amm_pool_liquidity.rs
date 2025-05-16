@@ -77,6 +77,7 @@ pub async fn process_amm_pool_liquidity_campaign(
                 from,
                 to,
                 pool_id,
+                weight_target_token,
             )
             .await
         }
@@ -401,6 +402,7 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
     from: NaiveDateTime,
     to: NaiveDateTime,
     pool_id: AmmPoolId,
+    weight_target_token: Option<Address>,
 ) -> anyhow::Result<ProcessedCampaign> {
     let (amm_pool, positions) = if let Some(activation_block) = activation_block {
         let (amm_pool, raw_positions) = try_join!(
@@ -413,6 +415,7 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
             positions.push(FullRangeLiquidityAmmPoolPosition::new_without_usd_value(
                 &amm_pool,
                 resolved_token_prices.clone(),
+                weight_target_token,
                 raw_position.owner,
                 campaign.from,
                 raw_position.liquidity,
@@ -432,6 +435,7 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
         from,
         to,
         pool_id,
+        weight_target_token,
         amm_pool,
         positions,
     )
@@ -446,6 +450,7 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
     from: NaiveDateTime,
     to: NaiveDateTime,
     pool_id: AmmPoolId,
+    weight_target_token: Option<Address>,
     amm_pool: FullRangeLiquidityAmmPool,
     positions: Vec<FullRangeLiquidityAmmPoolPosition>,
 ) -> anyhow::Result<ProcessedCampaign> {
@@ -489,6 +494,7 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
                         position.base.weight = full_range_amm_pool_position_weight(
                             position,
                             amm_pool,
+                            weight_target_token,
                             resolved_token_prices.clone(),
                         )?;
 
@@ -509,6 +515,7 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
                             FullRangeLiquidityAmmPoolPosition::new_without_usd_value(
                                 amm_pool,
                                 resolved_token_prices.clone(),
+                                weight_target_token,
                                 owner,
                                 update.timestamp,
                                 resolved_delta,
@@ -530,6 +537,7 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
                                 FullRangeLiquidityAmmPoolPosition::new_without_usd_value(
                                     amm_pool,
                                     resolved_token_prices.clone(),
+                                    weight_target_token,
                                     to,
                                     update.timestamp,
                                     amount,
@@ -663,6 +671,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
                     positions.push(FullRangeLiquidityAmmPoolPosition::new_without_usd_value(
                         &amm_pool,
                         resolved_token_prices.clone(),
+                        weight_target_token,
                         raw_position.owner,
                         campaign.from,
                         raw_position.liquidity,
@@ -710,6 +719,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
                 from,
                 to,
                 pool_id,
+                weight_target_token,
                 amm_pool,
                 positions,
             )

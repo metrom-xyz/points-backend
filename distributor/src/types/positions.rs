@@ -429,6 +429,7 @@ impl FullRangeLiquidityAmmPoolPosition {
     pub fn new_without_usd_value(
         amm_pool: &FullRangeLiquidityAmmPool,
         resolved_token_prices: Arc<HashMap<Address, f64>>,
+        weight_target_token: Option<Address>,
         owner: Address,
         last_accrued_at: NaiveDateTime,
         liquidity: U256,
@@ -444,8 +445,12 @@ impl FullRangeLiquidityAmmPoolPosition {
             liquidity,
         };
 
-        let weight =
-            full_range_amm_pool_position_weight(&position, amm_pool, resolved_token_prices)?;
+        let weight = full_range_amm_pool_position_weight(
+            &position,
+            amm_pool,
+            weight_target_token,
+            resolved_token_prices,
+        )?;
         position.base.weight = weight;
         position.base.minimum_weight = weight;
 

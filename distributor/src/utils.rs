@@ -84,6 +84,7 @@ pub fn concentrated_amm_pool_position_weight(
 pub fn full_range_amm_pool_position_weight(
     position: &FullRangeLiquidityAmmPoolPosition,
     amm_pool: &FullRangeLiquidityAmmPool,
+    weight_target_token: Option<Address>,
     resolved_token_prices: Arc<HashMap<Address, f64>>,
 ) -> anyhow::Result<f64> {
     let multiplier = position.liquidity * BIPS_SCALE / amm_pool.liquidity;
@@ -98,7 +99,9 @@ pub fn full_range_amm_pool_position_weight(
                 token.address
             )
         })?;
-        weight += token.tvl * multiplier * usd_price;
+        if weight_target_token.is_none_or(|address| address == token.address) {
+            weight += token.tvl * multiplier * usd_price;
+        }
     }
 
     Ok(weight)
