@@ -650,7 +650,7 @@ impl Db {
                     p.liquidity,
                     t.address,
                     t.tvl
-                FROM full_range_liquidity_amm_pool p
+                FROM full_range_liquidity_amm_pools p
                     JOIN full_range_liquidity_amm_pool_tokens t ON p.chain_id = t.chain_id
                         AND p.campaign_id = t.campaign_id                    
                 WHERE P.chain_id = $1 AND P.campaign_id = $2",
