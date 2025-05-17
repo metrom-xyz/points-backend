@@ -146,7 +146,7 @@ async fn fetch_and_process_debt_updates(
                         let previous_weight = position.weight;
 
                         position.weight += delta;
-                        position.weight = position.weight.min(0.0);
+                        position.weight = position.weight.max(0.0);
 
                         if previous_weight == 0.0 && position.weight > 0.0 {
                             // the position is now ready to accrue points
@@ -211,7 +211,7 @@ async fn fetch_and_process_stability_pool_updates(
                 let previous_weight = position.weight;
 
                 position.weight += delta;
-                position.weight = position.weight.min(0.0);
+                position.weight = position.weight.max(0.0);
 
                 if previous_weight == 0.0 && position.weight > 0.0 {
                     // the position is now ready to accrue points
