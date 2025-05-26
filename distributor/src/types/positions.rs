@@ -142,6 +142,7 @@ impl BasePositionExt<ConcentratedLiquidityAmmPool> for ConcentratedLiquidityAmmP
 }
 
 impl ConcentratedLiquidityAmmPoolPosition {
+    #[allow(clippy::too_many_arguments)]
     pub fn new_without_usd_value(
         amm_pool: &ConcentratedLiquidityAmmPool,
         invert_tokens: bool,
@@ -351,9 +352,8 @@ impl ConcentratedLiquidityAmmPoolPositions {
                 .fold(U256::ZERO, |acc, (_, position)| acc + position.liquidity);
 
             for alm_position in alm_strategy.positions.values_mut() {
-                let liquidity_share =
-                    alm_position.liquidity * U256_1_000_000 / total_alm_strategy_liquidity;
-                let liquidity_share: f64 = liquidity_share.try_into()?;
+                let liquidity_share: f64 =
+                    (alm_position.liquidity * U256_1_000_000 / total_alm_strategy_liquidity).into();
                 let liquidity_share = liquidity_share / 1_000_000.0;
 
                 let previous_weight = alm_position.base.weight;
