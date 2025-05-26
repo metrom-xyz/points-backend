@@ -166,7 +166,9 @@ impl ConcentratedLiquidityAmmSubgraphClientExt for UniswapV3SubgraphClient {
             ))
             .await?
             .pool
-            .with_context(|| format!("No pool with id {pool_id}"))?;
+            .with_context(|| {
+                format!("No pool with id {pool_id} on Uniswap v3 at block number {block_number}")
+            })?;
 
         let tick: i32 = tick.0.try_into()?;
 

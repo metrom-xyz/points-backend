@@ -166,7 +166,9 @@ impl ConcentratedLiquidityAmmSubgraphClientExt for CrocSubgraphClient {
             ))
             .await?
             .pool
-            .with_context(|| format!("No pool with id {pool_id}"))?;
+            .with_context(|| {
+                format!("No pool with id {pool_id} on Croc at block number {block_number}")
+            })?;
 
         Ok(ConcentratedLiquidityAmmPool {
             token0: TokenAddressWithDecimals {

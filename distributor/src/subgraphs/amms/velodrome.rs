@@ -370,7 +370,7 @@ impl MixedLiquidityAmmSubgraphClientExt for VelodromeSubgraphClient {
                 },
             ))
         } else {
-            anyhow::bail!("No pool with id {pool_id}");
+            anyhow::bail!("No pool with id {pool_id} on Velodrome at block number {block_number}");
         }
     }
 

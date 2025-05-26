@@ -178,7 +178,9 @@ impl FullRangeLiquidityAmmSubgraphClientExt for CurveSubgraphClient {
             ))
             .await?
             .pool
-            .with_context(|| format!("No pool with id {pool_id} on Curve"))?;
+            .with_context(|| {
+                format!("No pool with id {pool_id} on Curve at block number {block_number}")
+            })?;
 
         let mut resolved_tokens = vec![];
         let mut tvls_iter = tvls.into_iter();

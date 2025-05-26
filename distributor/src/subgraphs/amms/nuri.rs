@@ -370,7 +370,7 @@ impl MixedLiquidityAmmSubgraphClientExt for NuriSubgraphClient {
                 },
             ))
         } else {
-            anyhow::bail!("No pool with id {pool_id}");
+            anyhow::bail!("No pool with id {pool_id} on Nuri at block number {block_number}");
         }
     }
 
