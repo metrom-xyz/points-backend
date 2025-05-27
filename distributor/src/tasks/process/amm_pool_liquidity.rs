@@ -311,6 +311,9 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
             ConcentratedAmmPoolUpdateEvent::TickChange(new_tick) => {
                 amm_pool.tick = new_tick;
             }
+            ConcentratedAmmPoolUpdateEvent::PriceChange(new_price) => {
+                amm_pool.price = new_price;
+            }
             ConcentratedAmmPoolUpdateEvent::AlmLiquidityChange {
                 strategy_id,
                 owner,
@@ -760,7 +763,8 @@ mod test {
                     address: $amm_pool_token1_address:expr,
                     decimals: $amm_pool_token1_decimals:expr
                 },
-                tick: $amm_pool_tick:expr
+                tick: $amm_pool_tick:expr,
+                price: $amm_pool_price:expr
             },
             positions: [$({
                 owner: $position_owner:expr,
@@ -829,6 +833,7 @@ mod test {
                     decimals: $amm_pool_token1_decimals,
                 },
                 tick: $amm_pool_tick,
+                price: $amm_pool_price,
             };
 
             let mut db = Db::default();
@@ -928,7 +933,8 @@ mod test {
                     address: Address::random(),
                     decimals: 18
                 },
-                tick: 0
+                tick: 0,
+                price: 0.0
             },
             positions: [{
                 owner: position_owner,
@@ -960,7 +966,8 @@ mod test {
                     address: Address::random(),
                     decimals: 18
                 },
-                tick: 0
+                tick: 0,
+                price: 0.0
             },
             positions: [{
                 owner: position_owner,
@@ -992,7 +999,8 @@ mod test {
                     address: Address::random(),
                     decimals: 18
                 },
-                tick: 0
+                tick: 0,
+                price: 0.0
             },
             positions: [{
                 owner: position_owner,
@@ -1034,7 +1042,8 @@ mod test {
                     address: Address::random(),
                     decimals: 18
                 },
-                tick: 0
+                tick: 0,
+                price: 0.0
             },
             positions: [
                 {
@@ -1080,7 +1089,8 @@ mod test {
                     address: Address::random(),
                     decimals: 18
                 },
-                tick: 0
+                tick: 0,
+                price: 0.0
             },
             positions: [
                 {
@@ -1126,7 +1136,8 @@ mod test {
                     address: Address::random(),
                     decimals: 18
                 },
-                tick: 0
+                tick: 0,
+                price: 0.0
             },
             positions: [
                 {
@@ -1172,7 +1183,8 @@ mod test {
                     address: Address::random(),
                     decimals: 18
                 },
-                tick: 0
+                tick: 0,
+                price: 0.0
             },
             positions: [
                 {
@@ -1217,7 +1229,8 @@ mod test {
                     address: Address::random(),
                     decimals: 18
                 },
-                tick: 0
+                tick: 0,
+                price: 0.0
             },
             positions: [
                 {
@@ -1279,7 +1292,8 @@ mod test {
                     address: Address::random(),
                     decimals: 18
                 },
-                tick: 0
+                tick: 0,
+                price: 0.0
             },
             positions: [
                 {

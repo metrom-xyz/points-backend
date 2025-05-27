@@ -6,11 +6,11 @@ use metrom_commons::{
     subgraphs::{
         amms::{
             velodrome::VelodromeSubgraphClient as CommonsVelodromeSubgraphClient, ActiveTick,
-            ActiveTickAndLiquidityInRange, AmmSubgraphClient,
+            ActiveTickAndLiquidityInRange, AmmSubgraphClient, ConcentratedLiquidityPoolState,
             ConcentratedLiquidityProcessingAmmSubgraphClient,
             FullRangeLiquidityProcessingAmmSubgraphClient, Tick, TicksAmmSubgraphClient,
         },
-        velodrome_amm_subgraph_schema as schema, SerdeAddress, SerdeU256,
+        velodrome_amm_subgraph_schema as schema, SerdeAddress, SerdeF64, SerdeU256,
     },
     types::{
         amm_pool_id::AmmPoolId,
@@ -46,6 +46,7 @@ struct Token {
 #[cynic(schema = "velodrome-subgraph", graphql_type = "ConcentratedPool")]
 struct ConcentratedPoolInformation {
     tick: i32,
+    price: SerdeF64,
     token0: Token,
     token1: Token,
 }
@@ -127,12 +128,14 @@ impl AmmSubgraphClient for VelodromeSubgraphClient {
 
 #[async_trait::async_trait]
 impl TicksAmmSubgraphClient for VelodromeSubgraphClient {
-    async fn fetch_pool_tick_at_block(
+    async fn fetch_pool_state_at_block(
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
-    ) -> anyhow::Result<i32> {
-        self.0.fetch_pool_tick_at_block(block_number, pool_id).await
+    ) -> anyhow::Result<ConcentratedLiquidityPoolState> {
+        self.0
+            .fetch_pool_state_at_block(block_number, pool_id)
+            .await
     }
 
     async fn fetch_pool_active_tick(&self, pool_id: AmmPoolId) -> anyhow::Result<ActiveTick> {
@@ -225,6 +228,7 @@ impl ConcentratedLiquidityAmmSubgraphClientExt for VelodromeSubgraphClient {
                 decimals: pool.token1.decimals,
             },
             tick: pool.tick,
+            price: pool.price.0,
         })
     }
 }
@@ -339,6 +343,7 @@ impl MixedLiquidityAmmSubgraphClientExt for VelodromeSubgraphClient {
                         decimals: concentrated_pool.token1.decimals,
                     },
                     tick: concentrated_pool.tick,
+                    price: concentrated_pool.price.0,
                 },
             ))
         } else if let Some(full_range_pool) = full_range_pool {

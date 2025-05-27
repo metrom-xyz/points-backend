@@ -87,6 +87,7 @@ pub struct ConcentratedLiquidityAmmPool {
     pub token0: TokenAddressWithDecimals,
     pub token1: TokenAddressWithDecimals,
     pub tick: i32,
+    pub price: f64,
 }
 
 #[derive(Debug)]

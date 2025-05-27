@@ -41,6 +41,7 @@ pub fn concentrated_amm_pool_position_weight(
         position.upper_tick,
         position.liquidity,
         amm_pool.tick,
+        amm_pool.price,
     )?;
 
     let token0_tvl = humanize_u256(

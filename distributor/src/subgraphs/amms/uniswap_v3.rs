@@ -6,10 +6,10 @@ use metrom_commons::{
     subgraphs::{
         amms::{
             uniswap_v3::UniswapV3SubgraphClient as CommonsUniswapV3SubgraphClient, ActiveTick,
-            ActiveTickAndLiquidityInRange, AmmSubgraphClient,
+            ActiveTickAndLiquidityInRange, AmmSubgraphClient, ConcentratedLiquidityPoolState,
             ConcentratedLiquidityProcessingAmmSubgraphClient, Tick, TicksAmmSubgraphClient,
         },
-        uniswap_v3_amm_subgraph_schema as schema, SerdeAddress, SerdeI256, SerdeU256,
+        uniswap_v3_amm_subgraph_schema as schema, SerdeAddress, SerdeF64,
     },
     types::{
         amm_pool_id::AmmPoolId,
@@ -31,13 +31,14 @@ use super::ConcentratedLiquidityAmmSubgraphClientExt;
 #[cynic(schema = "uniswap-v3-subgraph", graphql_type = "Token")]
 struct Token {
     id: SerdeAddress,
-    decimals: SerdeU256,
+    decimals: i32,
 }
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "uniswap-v3-subgraph", graphql_type = "Pool")]
 struct PoolInformation {
-    tick: SerdeI256,
+    tick: i32,
+    price: SerdeF64,
     token0: Token,
     token1: Token,
 }
@@ -85,12 +86,14 @@ impl AmmSubgraphClient for UniswapV3SubgraphClient {
 
 #[async_trait::async_trait]
 impl TicksAmmSubgraphClient for UniswapV3SubgraphClient {
-    async fn fetch_pool_tick_at_block(
+    async fn fetch_pool_state_at_block(
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
-    ) -> anyhow::Result<i32> {
-        self.0.fetch_pool_tick_at_block(block_number, pool_id).await
+    ) -> anyhow::Result<ConcentratedLiquidityPoolState> {
+        self.0
+            .fetch_pool_state_at_block(block_number, pool_id)
+            .await
     }
 
     async fn fetch_pool_active_tick(&self, pool_id: AmmPoolId) -> anyhow::Result<ActiveTick> {
@@ -153,6 +156,7 @@ impl ConcentratedLiquidityAmmSubgraphClientExt for UniswapV3SubgraphClient {
 
         let PoolInformation {
             tick,
+            price,
             token0,
             token1,
         } = self
@@ -170,18 +174,17 @@ impl ConcentratedLiquidityAmmSubgraphClientExt for UniswapV3SubgraphClient {
                 format!("No pool with id {pool_id} on Uniswap v3 at block number {block_number}")
             })?;
 
-        let tick: i32 = tick.0.try_into()?;
-
         Ok(ConcentratedLiquidityAmmPool {
             token0: TokenAddressWithDecimals {
                 address: token0.id.0,
-                decimals: token0.decimals.0.try_into()?,
+                decimals: token0.decimals,
             },
             token1: TokenAddressWithDecimals {
                 address: token1.id.0,
-                decimals: token1.decimals.0.try_into()?,
+                decimals: token1.decimals,
             },
-            tick,
+            tick: tick,
+            price: price.0,
         })
     }
 }
@@ -198,11 +201,11 @@ mockall::mock! {
 
     #[async_trait::async_trait]
     impl TicksAmmSubgraphClient for UniswapV3SubgraphClient {
-        async fn fetch_pool_tick_at_block(
+        async fn fetch_pool_state_at_block(
             &self,
             block_number: i64,
             pool_id: AmmPoolId,
-        ) -> anyhow::Result<i32>;
+        ) -> anyhow::Result<ConcentratedLiquidityPoolState>;
 
         async fn fetch_pool_active_tick(&self, pool_id: AmmPoolId) -> anyhow::Result<ActiveTick>;
 
