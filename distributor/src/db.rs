@@ -10,7 +10,7 @@ use crate::{
     types::{
         campaign::{
             AmmPoolLiquidityTarget, AmmPoolNetSwapVolumeTarget, Campaign, CampaignTarget,
-            LiquityCollateralTarget, ProcessedCampaign,
+            LiquidityLandTarget, LiquityCollateralTarget, ProcessedCampaign,
         },
         config::CampaignConfig,
         positions::{
@@ -74,12 +74,19 @@ impl Db {
             token_addresses: Vec<FixedBytes<20>>,
         }
 
+        struct StoreLiquidityLandTargetsParams {
+            chain_ids: Vec<i32>,
+            campaign_ids: Vec<i32>,
+            endpoints: Vec<String>,
+        }
+
         struct StoreParams {
             campaigns: StoreCampaignsParams,
             debt_targets: StoreBaseTargetsParams,
             stability_pool_targets: StoreBaseTargetsParams,
             amm_pool_liquidity_targets: StoreAmmPoolLiquidityTargetsParams,
             amm_pool_net_swap_volume_targets: StoreAmmPoolNetSwapVolumeTargetsParams,
+            liquidity_land_targets: StoreLiquidityLandTargetsParams,
         }
 
         let mut params = StoreParams {
@@ -118,6 +125,11 @@ impl Db {
                 dexes: vec![],
                 pool_ids: vec![],
                 token_addresses: vec![],
+            },
+            liquidity_land_targets: StoreLiquidityLandTargetsParams {
+                chain_ids: vec![],
+                campaign_ids: vec![],
+                endpoints: vec![],
             },
         };
 
@@ -201,6 +213,14 @@ impl Db {
                         .amm_pool_net_swap_volume_targets
                         .token_addresses
                         .push(target.token_address.0);
+                }
+                CampaignTarget::LiquidityLand(target) => {
+                    params.liquidity_land_targets.chain_ids.push(chain_id);
+                    params.liquidity_land_targets.campaign_ids.push(campaign.id);
+                    params
+                        .liquidity_land_targets
+                        .endpoints
+                        .push(target.endpoint);
                 }
             }
         }
@@ -335,6 +355,22 @@ impl Db {
             .context("Could not store AMM pool net swap volume targets")?;
 
         transaction
+            .execute(
+                "INSERT INTO liquidity_land_targets(chain_id, campaign_id, endpoint)
+                SELECT chain_id, id, endpoint
+                FROM UNNEST($1::INTEGER[], $2::INTEGER[], $3::VARCHAR[])
+                AS t(chain_id, id, endpoint)
+                ON CONFLICT (chain_id, campaign_id) DO NOTHING",
+                &[
+                    &params.liquidity_land_targets.chain_ids,
+                    &params.liquidity_land_targets.campaign_ids,
+                    &params.liquidity_land_targets.endpoints,
+                ],
+            )
+            .await
+            .context("Could not store Liquidity Land targets")?;
+
+        transaction
             .commit()
             .await
             .context("Could not commit transaction")?;
@@ -372,7 +408,8 @@ impl Db {
                     ansvt.pool_id AS amm_net_swap_volume_target_pool_id,
                     ansvt.token_address AS amm_net_swap_volume_target_token_address,
                     ansvt.amm AS amm_net_swap_volume_target_amm,
-                    ansvt.dex AS amm_net_swap_volume_target_dex
+                    ansvt.dex AS amm_net_swap_volume_target_dex,
+                    llt.endpoint AS liquidity_land_target_endpoint
                 FROM campaigns c
                     LEFT JOIN debt_targets dt ON c.id = dt.campaign_id
                         AND c.chain_id = dt.chain_id
@@ -382,6 +419,8 @@ impl Db {
                         AND c.chain_id = alt.chain_id
                     LEFT JOIN amm_pool_net_swap_volume_targets ansvt ON c.id = ansvt.campaign_id
                         AND c.chain_id = ansvt.chain_id
+                    LEFT JOIN liquidity_land_targets llt ON c.id = llt.campaign_id
+                        AND c.chain_id = llt.chain_id
                 WHERE c.chain_id = $1
                     AND c.from <= $2
                     AND (c.updated_at IS NULL OR c.updated_at < c.to)",
@@ -431,6 +470,10 @@ impl Db {
                         row.try_get("amm_net_swap_volume_target_token_address")?,
                     ),
                 })
+            } else if let Some(endpoint) =
+                row.try_get::<_, Option<String>>("liquidity_land_target_endpoint")?
+            {
+                CampaignTarget::LiquidityLand(LiquidityLandTarget { endpoint })
             } else {
                 anyhow::bail!("No target for campaigns with id {id}");
             };

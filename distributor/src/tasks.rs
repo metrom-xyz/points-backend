@@ -10,7 +10,7 @@ use metrom_resolver_client::ResolverClient;
 use process::{
     amm_pool_liquidity::process_amm_pool_liquidity_campaign,
     amm_pool_net_swap_volume::process_amm_pool_net_swap_volume_campaign,
-    base::process_base_campaign,
+    base::process_base_campaign, liquidity_land::process_liquidity_land_campaign,
 };
 use tokio::task::JoinSet;
 
@@ -203,6 +203,20 @@ async fn update_campaign(
                 )
             })?
         }
+        CampaignTarget::LiquidityLand(ref target) => process_liquidity_land_campaign(
+            db.clone(),
+            &campaign,
+            from,
+            to,
+            target.endpoint.clone(),
+        )
+        .await
+        .with_context(|| {
+            format!(
+                "Could not process Liquidity Land campaign with id {}",
+                campaign.id
+            )
+        })?,
     };
 
     campaign.updated_at = Some(to);

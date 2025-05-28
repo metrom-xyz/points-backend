@@ -20,6 +20,8 @@ pub enum PointsSource {
     StabilityPool { collateral_address: UtoipaAddress },
     #[serde(rename_all = "camelCase")]
     AmmPoolLiquidity { pool_id: UtoipaAmmPoolId },
+    #[serde(rename_all = "camelCase")]
+    LiquidityLand,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -73,16 +75,19 @@ impl Db {
                     dt.collateral_address AS debt_collateral_address,
                     st.collateral_address AS stability_pool_collateral_address,
                     alt.pool_id AS amm_pool_id
+                    llt.endpoint AS liquidity_land_endpoint
                 FROM campaigns c
                     JOIN distributions d ON c.chain_id = d.chain_id AND c.id = d.campaign_id
                     LEFT JOIN debt_targets dt ON c.chain_id = dt.chain_id AND c.id = dt.campaign_id
                     LEFT JOIN stability_pool_targets st ON c.chain_id = st.chain_id AND c.id = st.campaign_id
                     LEFT JOIN amm_pool_liquidity_targets alt ON c.chain_id = alt.chain_id AND c.id = alt.campaign_id
+                    LEFT JOIN liquidity_land_targets llt ON c.chain_id = llt.chain_id AND c.id = llt.campaign_id
                 WHERE c.brand = $1 AND d.account = $2
                 GROUP BY
                     dt.collateral_address,
                     st.collateral_address,
-                    alt.pool_id",
+                    alt.pool_id,
+                    llt.endpoint",
                 &[(&brand, Type::VARCHAR), (&user.0, Type::BYTEA)],
             )
             .await
@@ -106,6 +111,11 @@ impl Db {
                 PointsSource::AmmPoolLiquidity {
                     pool_id: UtoipaAmmPoolId(pool_id),
                 }
+            } else if row
+                .try_get::<_, Option<String>>("liquidity_land_endpoint")?
+                .is_some()
+            {
+                PointsSource::LiquidityLand
             } else {
                 anyhow::bail!("No source available ");
             };
