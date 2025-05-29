@@ -11,19 +11,30 @@ use metrom_commons::{
     },
 };
 
-pub struct LiquityV2SubgraphClient(CommonsLiquityV2SubgraphClient);
+use crate::types::config::LiquidityLandConfig;
+
+pub struct LiquityV2SubgraphClient {
+    inner: CommonsLiquityV2SubgraphClient,
+    liquidity_land_config: Option<LiquidityLandConfig>,
+}
 
 impl LiquityV2SubgraphClient {
     pub fn new(
         brand: String,
         url: String,
+        liquidity_land_config: Option<LiquidityLandConfig>,
         timeout: Duration,
         max_rps: u32,
         page_size: usize,
     ) -> Result<Self, SubgraphClientError> {
-        Ok(Self(CommonsLiquityV2SubgraphClient::new(
-            brand, url, timeout, max_rps, page_size,
-        )?))
+        Ok(Self {
+            inner: CommonsLiquityV2SubgraphClient::new(brand, url, timeout, max_rps, page_size)?,
+            liquidity_land_config,
+        })
+    }
+
+    pub fn liquidity_land_config(&self) -> Option<LiquidityLandConfig> {
+        self.liquidity_land_config.clone()
     }
 
     pub async fn fetch_minted_debt_positions_at_block(
@@ -31,7 +42,7 @@ impl LiquityV2SubgraphClient {
         block_number: i64,
         collateral: Address,
     ) -> anyhow::Result<LiquityV2DebtPositions> {
-        self.0
+        self.inner
             .fetch_minted_debt_positions_at_block(block_number, collateral)
             .await
     }
@@ -42,7 +53,7 @@ impl LiquityV2SubgraphClient {
         to: NaiveDateTime,
         collateral: Address,
     ) -> anyhow::Result<Vec<Update<LiquityV2MintedDebtUpdateEvent>>> {
-        self.0
+        self.inner
             .fetch_minted_debt_updates_in_range(from, to, collateral)
             .await
     }
@@ -52,7 +63,7 @@ impl LiquityV2SubgraphClient {
         block_number: i64,
         collateral: Address,
     ) -> anyhow::Result<LiquityV2DebtPositions> {
-        self.0
+        self.inner
             .fetch_stability_pool_positions_at_block(block_number, collateral)
             .await
     }
@@ -63,7 +74,7 @@ impl LiquityV2SubgraphClient {
         to: NaiveDateTime,
         collateral: Address,
     ) -> anyhow::Result<Vec<Update<LiquityV2StabilityPoolUpdateEvent>>> {
-        self.0
+        self.inner
             .fetch_stability_pool_updates_in_range(from, to, collateral)
             .await
     }
@@ -75,10 +86,13 @@ mockall::mock! {
         pub fn new(
             brand: String,
             url: String,
+            liquidity_land_config: Option<LiquidityLandConfig>,
             timeout: Duration,
             max_rps: u32,
             page_size: usize,
         ) -> Result<Self, SubgraphClientError>;
+
+        pub fn liquidity_land_config(&self) -> Option<LiquidityLandConfig>;
 
         pub async fn fetch_minted_debt_positions_at_block(
             &self,

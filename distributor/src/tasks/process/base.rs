@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use alloy::primitives::Address;
 use anyhow::Context;
@@ -9,7 +9,7 @@ use metrom_commons::{
 };
 
 use crate::{
-    distributor::BasePositionsDistributor,
+    distributor::{BasePositionsDistributor, Booster},
     protocols_subgraph_registry::ProtocolsSubgraphRegistry,
     types::{
         campaign::{Campaign, CampaignTarget, LiquityCollateralTarget, ProcessedCampaign},
@@ -23,6 +23,7 @@ use crate::{db::Db, subgraphs::liquity_v2::LiquityV2SubgraphClient};
 pub async fn process_base_campaign(
     db: Arc<Db>,
     protocols_subgraph_registry: Arc<ProtocolsSubgraphRegistry>,
+    liquidity_land_boosters: Arc<HashMap<String, Booster>>,
     campaign: &Campaign,
     activation_block: Option<LightBlock>,
     from: NaiveDateTime,
@@ -79,7 +80,12 @@ pub async fn process_base_campaign(
             })?
     };
 
-    let mut distributor = BasePositionsDistributor::from_base_positions(campaign, positions, false);
+    let mut distributor = BasePositionsDistributor::from_base_positions(
+        campaign,
+        positions,
+        liquidity_land_boosters.get(&campaign.brand),
+        false,
+    );
 
     if let CampaignTarget::Debt(_) = campaign.target {
         fetch_and_process_debt_updates(
@@ -277,6 +283,11 @@ mod test {
                 minimum_weight: $position_minimum_weight:expr
             }),*],
             updates: $updates:expr,
+            liquidity_land_multiplier: $liquidity_land_multiplier:expr,
+            liquidity_land_positions: [$({
+                address: $liquidity_land_position_address:expr,
+                date: $liquidity_land_position_date:expr
+            }),*],
             distributions: [$({
                 account: $distribution_account_assertion:expr,
                 amount: $distribution_amount_assertion:expr
@@ -309,7 +320,23 @@ mod test {
                 })
                 .return_once(move |_, _| Ok(positions));
 
+
+            let brand: String = "foo".into();
             let mut liquity_v2_subgraph_client = LiquityV2SubgraphClient::default();
+
+            let mut liquidity_land_booster = Booster {
+                positions: HashMap::new(),
+                multiplier: $liquidity_land_multiplier,
+            };
+            $(
+                liquidity_land_booster
+                    .positions
+                    .insert($liquidity_land_position_address, $liquidity_land_position_date);
+            )*
+
+            let mut liquidity_land_boosters = HashMap::new();
+            liquidity_land_boosters.insert(brand.clone(), liquidity_land_booster);
+
             match $updates {
                 MockedUpdates::Debt(updates) => {
                     liquity_v2_subgraph_client.expect_fetch_minted_debt_updates_in_range()
@@ -335,7 +362,6 @@ mod test {
                 }
             };
 
-            let brand: String = "foo".into();
             let mut protocols_subgraph_registry = ProtocolsSubgraphRegistry::default();
             protocols_subgraph_registry.add_mocked_liquity_v2(
                 brand.clone(),
@@ -345,6 +371,7 @@ mod test {
             let mut processed = process_base_campaign(
                 Arc::new(db),
                 Arc::new(protocols_subgraph_registry),
+                Arc::new(liquidity_land_boosters),
                 &Campaign {
                     chain_id,
                     id: campaign_id,
@@ -400,6 +427,8 @@ mod test {
                 minimum_weight: 1000.0
             }],
             updates: MockedUpdates::Debt(vec![]),
+            liquidity_land_multiplier: 1.0,
+            liquidity_land_positions: [],
             distributions: [{ account: position_owner, amount: 1000.0 }]
         });
 
@@ -418,6 +447,8 @@ mod test {
                 minimum_weight: 1000.0
             }],
             updates: MockedUpdates::Debt(vec![]),
+            liquidity_land_multiplier: 1.0,
+            liquidity_land_positions: [],
             distributions: [{ account: position_owner, amount: 2000.0 }]
         });
 
@@ -436,6 +467,8 @@ mod test {
                 minimum_weight: 1000.0
             }],
             updates: MockedUpdates::Debt(vec![]),
+            liquidity_land_multiplier: 1.0,
+            liquidity_land_positions: [],
             distributions: [{ account: position_owner, amount: 4000.0 }]
         });
     }
@@ -459,6 +492,8 @@ mod test {
                 minimum_weight: 1000.0
             }],
             updates: MockedUpdates::StabilityPool(vec![]),
+            liquidity_land_multiplier: 1.0,
+            liquidity_land_positions: [],
             distributions: [{ account: position_owner, amount: 1000.0 }]
         });
 
@@ -477,6 +512,8 @@ mod test {
                 minimum_weight: 1000.0
             }],
             updates: MockedUpdates::StabilityPool(vec![]),
+            liquidity_land_multiplier: 1.0,
+            liquidity_land_positions: [],
             distributions: [{ account: position_owner, amount: 2000.0 }]
         });
 
@@ -495,6 +532,8 @@ mod test {
                 minimum_weight: 1000.0
             }],
             updates: MockedUpdates::StabilityPool(vec![]),
+            liquidity_land_multiplier: 1.0,
+            liquidity_land_positions: [],
             distributions: [{ account: position_owner, amount: 4000.0 }]
         });
     }
@@ -529,6 +568,8 @@ mod test {
                     }
                 ]
             ),
+            liquidity_land_multiplier: 1.0,
+            liquidity_land_positions: [],
             distributions: [{ account: position_owner, amount: 500.0 }]
         });
 
@@ -558,6 +599,8 @@ mod test {
                     }
                 ]
             ),
+            liquidity_land_multiplier: 1.0,
+            liquidity_land_positions: [],
             distributions: [{ account: position_owner, amount: 1000.0 }]
         });
 
@@ -587,6 +630,8 @@ mod test {
                     }
                 ]
             ),
+            liquidity_land_multiplier: 1.0,
+            liquidity_land_positions: [],
             distributions: [{ account: position_owner, amount: 1000.0 }]
         });
 
@@ -616,6 +661,8 @@ mod test {
                     }
                 ]
             ),
+            liquidity_land_multiplier: 1.0,
+            liquidity_land_positions: [],
             distributions: [{ account: position_owner, amount: 2500.0 }]
         });
 
@@ -653,6 +700,8 @@ mod test {
                     }
                 ]
             ),
+            liquidity_land_multiplier: 1.0,
+            liquidity_land_positions: [],
             distributions: [{ account: position_owner, amount: 500.0 }]
         });
 
@@ -677,6 +726,8 @@ mod test {
                     }
                 ]
             ),
+            liquidity_land_multiplier: 1.0,
+            liquidity_land_positions: [],
             distributions: []
         });
 
@@ -701,6 +752,8 @@ mod test {
                     }
                 ]
             ),
+            liquidity_land_multiplier: 1.0,
+            liquidity_land_positions: [],
             distributions: [{ account: position_owner, amount: 500.0 }]
         });
 
@@ -729,6 +782,8 @@ mod test {
                     }
                 ]
             ),
+            liquidity_land_multiplier: 1.0,
+            liquidity_land_positions: [],
             distributions: []
         });
 
@@ -766,6 +821,8 @@ mod test {
                     }
                 ]
             ),
+            liquidity_land_multiplier: 1.0,
+            liquidity_land_positions: [],
             distributions: [{ account: position_owner, amount: 100.0 }]
         });
 
@@ -803,6 +860,8 @@ mod test {
                     }
                 ]
             ),
+            liquidity_land_multiplier: 1.0,
+            liquidity_land_positions: [],
             distributions: []
         });
     }
@@ -835,6 +894,8 @@ mod test {
                 }
             ],
             updates: MockedUpdates::Debt(vec![]),
+            liquidity_land_multiplier: 1.0,
+            liquidity_land_positions: [],
             distributions: [
                 { account: first_owner, amount: 1000.0 },
                 { account: second_owner, amount: 500.0 }
@@ -864,6 +925,8 @@ mod test {
                 }
             ],
             updates: MockedUpdates::Debt(vec![]),
+            liquidity_land_multiplier: 1.0,
+            liquidity_land_positions: [],
             distributions: [
                 { account: first_owner, amount: 2000.0 },
                 { account: second_owner, amount: 1000.0 }
@@ -893,6 +956,8 @@ mod test {
                 }
             ],
             updates: MockedUpdates::Debt(vec![]),
+            liquidity_land_multiplier: 1.0,
+            liquidity_land_positions: [],
             distributions: [
                 { account: first_owner, amount: 4000.0 },
                 { account: second_owner, amount: 2000.0 }
@@ -936,9 +1001,83 @@ mod test {
                     }
                 }
             ]),
+            liquidity_land_multiplier: 1.0,
+            liquidity_land_positions: [],
             distributions: [
                 { account: first_owner, amount: 2500.0 },
                 { account: second_owner, amount: 500.0 }
+            ]
+        });
+    }
+
+    #[tokio::test]
+    async fn test_multiple_position_debt_with_updates_and_liquidity_land_boost() {
+        let first_owner = Address::random();
+        let second_owner = Address::random();
+
+        test_scenario!({
+            campaign: {
+                from: 0,
+                to: 10,
+                target: Address::ZERO,
+                interval_seconds: 5,
+                multiplier: 1.0
+            },
+            positions: [
+                {
+                    id: bytes!("0x01"),
+                    owner: first_owner,
+                    weight: 1000.0,
+                    minimum_weight: 1000.0
+                },
+                {
+                    id: bytes!("0x02"),
+                    owner: second_owner,
+                    weight: 500.0,
+                    minimum_weight: 500.0
+                }
+            ],
+            updates: MockedUpdates::Debt(vec![]),
+            liquidity_land_multiplier: 1.5,
+            liquidity_land_positions: [
+                { address: first_owner, date: timestamp!(6) }
+            ],
+            distributions: [
+                { account: first_owner, amount: 2500.0 },
+                { account: second_owner, amount: 1000.0 }
+            ]
+        });
+
+        test_scenario!({
+            campaign: {
+                from: 0,
+                to: 10,
+                target: Address::ZERO,
+                interval_seconds: 5,
+                multiplier: 1.0
+            },
+            positions: [
+                {
+                    id: bytes!("0x01"),
+                    owner: first_owner,
+                    weight: 1000.0,
+                    minimum_weight: 1000.0
+                },
+                {
+                    id: bytes!("0x02"),
+                    owner: second_owner,
+                    weight: 500.0,
+                    minimum_weight: 500.0
+                }
+            ],
+            updates: MockedUpdates::Debt(vec![]),
+            liquidity_land_multiplier: 3.0,
+            liquidity_land_positions: [
+                { address: second_owner, date: timestamp!(6) }
+            ],
+            distributions: [
+                { account: first_owner, amount: 2000.0 },
+                { account: second_owner, amount: 2000.0 }
             ]
         });
     }

@@ -2,7 +2,8 @@ use std::{collections::HashMap, fmt::Debug, sync::Arc};
 
 use alloy::primitives::{Address, Bytes, U256};
 use chrono::NaiveDateTime;
-use metrom_commons::constants::U256_1_000_000;
+use metrom_commons::{constants::U256_1_000_000, subgraphs::SerdeAddress};
+use serde::Deserialize;
 
 use crate::utils::{concentrated_amm_pool_position_weight, full_range_amm_pool_position_weight};
 
@@ -498,4 +499,11 @@ impl<E> BasePositionsExt<E> for HashMap<Bytes, FullRangeLiquidityAmmPoolPosition
             .map(|pos| pos as &mut dyn BasePositionExt<E>)
             .collect())
     }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct LiquidityLandPosition {
+    pub wallet_address: SerdeAddress,
+    pub date: NaiveDateTime,
 }

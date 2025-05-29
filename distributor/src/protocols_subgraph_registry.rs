@@ -11,6 +11,7 @@ use crate::{
         ConcentratedLiquidityAmmSubgraphClientExt, FullRangeLiquidityAmmSubgraphClientExt,
         MixedLiquidityAmmSubgraphClientExt, SwapsAmmSubgraphClient,
     },
+    types::config::LiquidityLandConfig,
 };
 
 #[cfg_attr(test, mockall_double::double)]
@@ -23,7 +24,7 @@ pub struct ProtocolsSubgraphRegistry {
     full_range_liquidity_amms: HashMap<String, Box<dyn FullRangeLiquidityAmmSubgraphClientExt>>,
     mixed_liquidity_amms: HashMap<String, Box<dyn MixedLiquidityAmmSubgraphClientExt>>,
     swap_amms: HashMap<String, Box<dyn SwapsAmmSubgraphClient>>,
-    liquity_v2s: HashMap<String, LiquityV2SubgraphClient>,
+    pub liquity_v2s: HashMap<String, LiquityV2SubgraphClient>,
 }
 
 impl ProtocolsSubgraphRegistry {
@@ -64,12 +65,18 @@ impl ProtocolsSubgraphRegistry {
         Ok(())
     }
 
-    pub fn add_liquity_v2(&mut self, brand: String, url: String) -> anyhow::Result<()> {
+    pub fn add_liquity_v2(
+        &mut self,
+        brand: String,
+        subgraph_url: String,
+        liquidity_land_config: Option<LiquidityLandConfig>,
+    ) -> anyhow::Result<()> {
         self.liquity_v2s.insert(
             brand.clone(),
             LiquityV2SubgraphClient::new(
                 brand,
-                url,
+                subgraph_url,
+                liquidity_land_config,
                 SUBGRAPH_TIMEOUT,
                 SUBGRAPH_MAX_RPS,
                 SUBGRAPH_PAGE_SIZE,

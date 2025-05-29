@@ -16,9 +16,15 @@ use crate::{
     utils::scale_points,
 };
 
+pub struct Booster {
+    pub positions: HashMap<Address, NaiveDateTime>,
+    pub multiplier: f64,
+}
+
 pub struct Distributor<'a, E: Debug, P: BasePositionsExt<E>> {
     pub campaign: &'a Campaign,
     pub positions: P,
+    pub booster: Option<&'a Booster>,
     pub points_by_owner: HashMap<Address, f64>,
     pub extra_data: E,
     pub reset_after_assignment: bool,
@@ -41,11 +47,26 @@ impl<E: Debug, P: BasePositionsExt<E>> Distributor<'_, E, P> {
             let mut accrued_points = 0.0;
 
             for _ in 0..(accrual_interval / self.campaign.interval_seconds) {
-                accrued_points += position.minimum_weight().max(0.0) * self.campaign.multiplier;
-                position.set_last_accrued_at(
-                    position.last_accrued_at()
-                        + Duration::from_secs(self.campaign.interval_seconds as u64),
-                );
+                let mut accrued_in_interval =
+                    position.minimum_weight().max(0.0) * self.campaign.multiplier;
+
+                let new_accrual_time = position.last_accrued_at()
+                    + Duration::from_secs(self.campaign.interval_seconds as u64);
+
+                if let Some(booster) = self.booster {
+                    if booster
+                        .positions
+                        .get(&position.owner())
+                        .is_some_and(|activation_date| activation_date <= &new_accrual_time)
+                    {
+                        accrued_in_interval *= booster.multiplier;
+                    }
+                }
+
+                accrued_points += accrued_in_interval;
+
+                position.set_last_accrued_at(new_accrual_time);
+
                 if self.reset_after_assignment {
                     position.fully_reset();
                 } else {
@@ -83,6 +104,7 @@ impl<'a> Distributor<'a, (), HashMap<Bytes, BasePosition>> {
     pub fn from_base_positions(
         campaign: &'a Campaign,
         positions: Vec<BasePosition>,
+        booster: Option<&'a Booster>,
         reset_after_assignment: bool,
     ) -> Self {
         Self {
@@ -91,6 +113,7 @@ impl<'a> Distributor<'a, (), HashMap<Bytes, BasePosition>> {
                 .into_iter()
                 .map(|position| (position.id.clone(), position))
                 .collect(),
+            booster,
             points_by_owner: HashMap::new(),
             extra_data: (),
             reset_after_assignment,
@@ -109,6 +132,7 @@ impl<'a> Distributor<'a, ConcentratedLiquidityAmmPool, ConcentratedLiquidityAmmP
         Self {
             campaign,
             positions,
+            booster: None,
             points_by_owner: HashMap::new(),
             extra_data: amm_pool,
             reset_after_assignment: false,
@@ -130,6 +154,7 @@ impl<'a>
                 .into_iter()
                 .map(|position| (position.base.id.clone(), position))
                 .collect(),
+            booster: None,
             points_by_owner: HashMap::new(),
             extra_data: amm_pool,
             reset_after_assignment: false,
