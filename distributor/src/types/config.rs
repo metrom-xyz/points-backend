@@ -12,9 +12,21 @@ pub struct DbConfig {
     pub ca_certificate_path: Option<String>,
 }
 
+#[derive(Deserialize, Clone)]
+pub struct LiquidityLandConfig {
+    pub endpoint: String,
+    pub multiplier: f64,
+}
+
 #[derive(Deserialize)]
-pub struct SubgraphUrlsConfig {
-    pub liquity_v2s: HashMap<String, String>,
+pub struct LiquityV2ProtocolConfig {
+    pub subgraph_url: String,
+    pub liquidity_land: Option<LiquidityLandConfig>,
+}
+
+#[derive(Deserialize)]
+pub struct ProtocolsConfig {
+    pub liquity_v2s: HashMap<String, LiquityV2ProtocolConfig>,
     pub dexes: HashMap<String, HashMap<SupportedAmm, String>>,
 }
 
@@ -31,7 +43,7 @@ pub struct CampaignConfig {
 
 #[derive(Deserialize)]
 pub struct ChainConfig {
-    pub subgraph_urls: SubgraphUrlsConfig,
+    pub protocols: ProtocolsConfig,
     pub defillama_ids: HashMap<String, Address>,
     pub campaigns: Vec<CampaignConfig>,
 }

@@ -15,8 +15,12 @@ use process::{
 use tokio::task::JoinSet;
 
 use crate::{
+    distributor::Booster,
     protocols_subgraph_registry::ProtocolsSubgraphRegistry,
-    types::campaign::{Campaign, CampaignTarget},
+    types::{
+        campaign::{Campaign, CampaignTarget},
+        positions::LiquidityLandPosition,
+    },
 };
 
 #[cfg_attr(test, mockall_double::double)]
@@ -66,31 +70,14 @@ pub async fn update_campaigns_in_chain_for_brand(
         return Ok(());
     }
 
-    let mut defillama_ids: HashMap<String, Vec<Address>> = HashMap::new();
-    for (defillama_id, address) in params.defillama_ids.iter() {
-        defillama_ids
-            .entry(defillama_id.clone())
-            .or_default()
-            .push(*address);
-    }
+    let resolved_token_prices = fetch_token_prices(
+        params.defillama_ids.clone(),
+        params.defillama_client.clone(),
+    )
+    .await?;
 
-    let mut resolved_token_prices = HashMap::new();
-    for (id, usd_price) in params
-        .defillama_client
-        .fetch_prices(defillama_ids.keys().cloned().collect())
-        .await
-        .context("Could not fetch token USD prices from DefiLlama")?
-        .into_iter()
-    {
-        for address in defillama_ids
-            .remove(&id)
-            .with_context(|| format!("Could not map DefiLlama id {id} back to address"))?
-            .into_iter()
-        {
-            resolved_token_prices.insert(address, usd_price);
-        }
-    }
-    let resolved_token_prices = Arc::new(resolved_token_prices);
+    let liquidity_land_boosters =
+        fetch_liquidity_land_boosters(params.protocols_subgraph_registry.clone()).await?;
 
     let mut join_set = JoinSet::new();
     for campaign in processable_campaigns.into_iter() {
@@ -101,6 +88,7 @@ pub async fn update_campaigns_in_chain_for_brand(
             latest_valid_block.timestamp,
             campaign,
             resolved_token_prices.clone(),
+            liquidity_land_boosters.clone(),
         ));
     }
 
@@ -129,6 +117,7 @@ async fn update_campaign(
     to: NaiveDateTime,
     mut campaign: Campaign,
     resolved_token_prices: Arc<HashMap<Address, f64>>,
+    liquidity_land_boosters: Arc<HashMap<String, Booster>>,
 ) -> anyhow::Result<()> {
     let activation_block = if campaign.updated_at.is_none() {
         Some(
@@ -153,6 +142,7 @@ async fn update_campaign(
             process_base_campaign(
                 db.clone(),
                 protocols_subgraph_registry.clone(),
+                liquidity_land_boosters.clone(),
                 &campaign,
                 activation_block,
                 from,
@@ -209,6 +199,75 @@ async fn update_campaign(
 
     db.save_processed_campaign(campaign, processed_campaign)
         .await
+}
+
+async fn fetch_token_prices(
+    defillama_ids: HashMap<String, Address>,
+    defillama_client: Arc<DefiLlamaClient>,
+) -> anyhow::Result<Arc<HashMap<Address, f64>>> {
+    let mut resolved_defillama_ids: HashMap<String, Vec<Address>> = HashMap::new();
+    for (defillama_id, address) in defillama_ids.iter() {
+        resolved_defillama_ids
+            .entry(defillama_id.clone())
+            .or_default()
+            .push(*address);
+    }
+
+    let mut resolved_token_prices = HashMap::new();
+    for (id, usd_price) in defillama_client
+        .fetch_prices(resolved_defillama_ids.keys().cloned().collect())
+        .await
+        .context("Could not fetch token USD prices from DefiLlama")?
+        .into_iter()
+    {
+        for address in resolved_defillama_ids
+            .remove(&id)
+            .with_context(|| format!("Could not map DefiLlama id {id} back to address"))?
+            .into_iter()
+        {
+            resolved_token_prices.insert(address, usd_price);
+        }
+    }
+
+    Ok(Arc::new(resolved_token_prices))
+}
+
+async fn fetch_liquidity_land_boosters(
+    protocols_subgraph_registry: Arc<ProtocolsSubgraphRegistry>,
+) -> anyhow::Result<Arc<HashMap<String, Booster>>> {
+    let mut boosters: HashMap<String, Booster> = HashMap::new();
+
+    for (brand, liquity_v2_client) in protocols_subgraph_registry.liquity_v2s.iter() {
+        if let Some(liquidity_land_config) = liquity_v2_client.liquidity_land_config() {
+            let endpoint = liquidity_land_config.endpoint;
+
+            let response: Vec<LiquidityLandPosition> = reqwest::get(endpoint.clone())
+                .await
+                .with_context(|| {
+                    format!("Could not fetch Liquidity Land positions from endpoint {endpoint}")
+                })?
+                .json()
+                .await
+                .with_context(|| {
+                    format!(
+                        "Could not deserialize Liquidity Land positions from endpoint {endpoint}"
+                    )
+                })?;
+
+            let booster = boosters.entry(brand.clone()).or_insert_with(|| Booster {
+                positions: HashMap::new(),
+                multiplier: liquidity_land_config.multiplier,
+            });
+
+            booster.positions.extend(
+                response
+                    .into_iter()
+                    .map(|position| (position.wallet_address.0, position.date)),
+            );
+        }
+    }
+
+    Ok(Arc::new(boosters))
 }
 
 async fn activate_campaign(

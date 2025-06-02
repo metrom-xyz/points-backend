@@ -44,9 +44,13 @@ pub async fn start() {
     for (chain_id, chain_config) in config.chains {
         let mut protocols_subgraph_registry = ProtocolsSubgraphRegistry::default();
 
-        for (brand, url) in chain_config.subgraph_urls.liquity_v2s {
+        for (brand, config) in chain_config.protocols.liquity_v2s {
             protocols_subgraph_registry
-                .add_liquity_v2(brand.clone(), url)
+                .add_liquity_v2(
+                    brand.clone(),
+                    config.subgraph_url,
+                    config.liquidity_land,
+                )
                 .unwrap_or_else(|err| {
                     panic!(
                         "Could not add Liquity v2 protocol {brand} to protocols subgraph registry: {err:?}"
@@ -54,7 +58,7 @@ pub async fn start() {
                 });
         }
 
-        for (brand, by_amm) in chain_config.subgraph_urls.dexes.into_iter() {
+        for (brand, by_amm) in chain_config.protocols.dexes.into_iter() {
             for (amm, url) in by_amm {
                 protocols_subgraph_registry
                     .add_amm(brand.clone(), amm, url)

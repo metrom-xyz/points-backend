@@ -44,7 +44,7 @@ pub async fn process_amm_pool_net_swap_volume_campaign(
         .get_campaign_base_positions(campaign.chain_id, campaign.id)
         .await?;
 
-    let mut distributor = Distributor::from_base_positions(campaign, positions, true);
+    let mut distributor = Distributor::from_base_positions(campaign, positions, None, true);
 
     let swaps = amm_subgraph_client
         .fetch_swaps_in_range(from, to, pool_id)
