@@ -771,6 +771,69 @@ impl Db {
                 .context("Could not store updated distributions")?;
         }
 
+        for chunk in processed_campaign
+            .point_distribution_snapshots
+            .chunks(DB_MAX_RECORDS_CHUNK_SIZE)
+        {
+            struct Params {
+                timestamps: Vec<NaiveDateTime>,
+                accounts: Vec<FixedBytes<20>>,
+                amounts: Vec<f64>,
+            }
+
+            let params = chunk.iter().fold(
+                Params {
+                    timestamps: vec![],
+                    accounts: vec![],
+                    amounts: vec![],
+                },
+                |mut acc, snapshot| {
+                    acc.timestamps.push(snapshot.timestamp);
+                    acc.accounts.push(snapshot.account.0);
+                    acc.amounts.push(snapshot.amount);
+                    acc
+                },
+            );
+
+            transaction
+                .execute(
+                    "INSERT INTO distribution_snapshots(
+                        chain_id,
+                        campaign_id,
+                        \"timestamp\",
+                        account,
+                        amount
+                    )
+                    SELECT
+                        $1,
+                        $2,
+                        \"timestamp\",
+                        account,
+                        amount
+                    FROM UNNEST(
+                        $3::TIMESTAMP[],
+                        $4::BYTEA[],
+                        $5::DOUBLE PRECISION[]
+                    )
+                    AS t(
+                        \"timestamp\",
+                        account,
+                        amount
+                    )
+                    ON CONFLICT (chain_id, campaign_id, \"timestamp\")
+                    DO NOTHING",
+                    &[
+                        &updated_campaign.chain_id,
+                        &updated_campaign.id,
+                        &params.timestamps,
+                        &params.accounts,
+                        &params.amounts,
+                    ],
+                )
+                .await
+                .context("Could not store distribution snapshots")?;
+        }
+
         struct UpdateBasePositionsParams<'a> {
             ids: Vec<&'a [u8]>,
             owners: Vec<FixedBytes<20>>,

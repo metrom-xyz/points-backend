@@ -56,6 +56,13 @@ pub struct Campaign {
     pub multiplier: f64,
 }
 
+#[derive(Debug)]
+pub struct DistributionSnapshot {
+    pub timestamp: NaiveDateTime,
+    pub account: Address,
+    pub amount: f64,
+}
+
 pub struct ProcessedCampaign {
     pub concentrated_liquidity_amm_pool: Option<ConcentratedLiquidityAmmPool>,
     pub full_range_liquidity_amm_pool: Option<FullRangeLiquidityAmmPool>,
@@ -63,4 +70,5 @@ pub struct ProcessedCampaign {
     pub concentrated_liquidity_amm_pool_positions: ConcentratedLiquidityAmmPoolPositions,
     pub full_range_liquidity_amm_pool_positions: Vec<FullRangeLiquidityAmmPoolPosition>,
     pub point_distributions: HashMap<Address, f64>,
+    pub point_distribution_snapshots: Vec<DistributionSnapshot>,
 }

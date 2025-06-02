@@ -78,15 +78,16 @@ pub async fn process_amm_pool_net_swap_volume_campaign(
         position.minimum_weight += volume_delta;
     }
 
-    let (_, updated_positions, distributions) = distributor.finalize(to)?;
+    let finalized_bundle = distributor.finalize(to)?;
 
     Ok(ProcessedCampaign {
         concentrated_liquidity_amm_pool: None,
         full_range_liquidity_amm_pool: None,
-        base_positions: updated_positions.into_values().collect(),
+        base_positions: finalized_bundle.positions.into_values().collect(),
         concentrated_liquidity_amm_pool_positions: ConcentratedLiquidityAmmPoolPositions::default(),
         full_range_liquidity_amm_pool_positions: vec![],
-        point_distributions: distributions,
+        point_distributions: finalized_bundle.distributions,
+        point_distribution_snapshots: finalized_bundle.distribution_snapshots,
     })
 }
 

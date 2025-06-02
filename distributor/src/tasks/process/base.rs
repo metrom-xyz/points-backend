@@ -109,15 +109,16 @@ pub async fn process_base_campaign(
         .context("Could not fetch and process the campaign's stability pool updates")?;
     }
 
-    let (_, updated_debt_positions, distributions) = distributor.finalize(to)?;
+    let finalized_bundle = distributor.finalize(to)?;
 
     Ok(ProcessedCampaign {
         concentrated_liquidity_amm_pool: None,
         full_range_liquidity_amm_pool: None,
-        base_positions: updated_debt_positions.into_values().collect(),
+        base_positions: finalized_bundle.positions.into_values().collect(),
         concentrated_liquidity_amm_pool_positions: ConcentratedLiquidityAmmPoolPositions::default(),
         full_range_liquidity_amm_pool_positions: vec![],
-        point_distributions: distributions,
+        point_distributions: finalized_bundle.distributions,
+        point_distribution_snapshots: finalized_bundle.distribution_snapshots,
     })
 }
 

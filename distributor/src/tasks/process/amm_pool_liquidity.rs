@@ -383,15 +383,16 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
         positions.update_alm_weights(update.timestamp)?;
     }
 
-    let (amm_pool, updated_amm_pool_positions, distributions) = distributor.finalize(to)?;
+    let finalized_bundle = distributor.finalize(to)?;
 
     Ok(ProcessedCampaign {
-        concentrated_liquidity_amm_pool: Some(amm_pool),
+        concentrated_liquidity_amm_pool: Some(finalized_bundle.extra_data),
         full_range_liquidity_amm_pool: None,
         base_positions: vec![],
-        concentrated_liquidity_amm_pool_positions: updated_amm_pool_positions,
+        concentrated_liquidity_amm_pool_positions: finalized_bundle.positions,
         full_range_liquidity_amm_pool_positions: vec![],
-        point_distributions: distributions,
+        point_distributions: finalized_bundle.distributions,
+        point_distribution_snapshots: finalized_bundle.distribution_snapshots,
     })
 }
 
@@ -556,15 +557,16 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
         }
     }
 
-    let (amm_pool, updated_amm_pool_positions, distributions) = distributor.finalize(to)?;
+    let finalized_bundle = distributor.finalize(to)?;
 
     Ok(ProcessedCampaign {
         concentrated_liquidity_amm_pool: None,
-        full_range_liquidity_amm_pool: Some(amm_pool),
+        full_range_liquidity_amm_pool: Some(finalized_bundle.extra_data),
         base_positions: vec![],
         concentrated_liquidity_amm_pool_positions: ConcentratedLiquidityAmmPoolPositions::default(),
-        full_range_liquidity_amm_pool_positions: updated_amm_pool_positions.into_values().collect(),
-        point_distributions: distributions,
+        full_range_liquidity_amm_pool_positions: finalized_bundle.positions.into_values().collect(),
+        point_distributions: finalized_bundle.distributions,
+        point_distribution_snapshots: finalized_bundle.distribution_snapshots,
     })
 }
 

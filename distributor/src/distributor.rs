@@ -6,7 +6,7 @@ use chrono::NaiveDateTime;
 use crate::{
     constants::{DEFAULT_BLACKLISTED_ADDRESSES, MIN_POINTS_DISTRIBUTION},
     types::{
-        campaign::Campaign,
+        campaign::{Campaign, DistributionSnapshot},
         positions::{
             BasePosition, BasePositionsExt, ConcentratedLiquidityAmmPool,
             ConcentratedLiquidityAmmPoolPositions, FullRangeLiquidityAmmPool,
@@ -21,11 +21,19 @@ pub struct Booster {
     pub multiplier: f64,
 }
 
+pub struct FinalizedDistributions<E: Debug, P: BasePositionsExt<E>> {
+    pub extra_data: E,
+    pub positions: P,
+    pub distributions: HashMap<Address, f64>,
+    pub distribution_snapshots: Vec<DistributionSnapshot>,
+}
+
 pub struct Distributor<'a, E: Debug, P: BasePositionsExt<E>> {
     pub campaign: &'a Campaign,
     pub positions: P,
     pub booster: Option<&'a Booster>,
     pub points_by_owner: HashMap<Address, f64>,
+    pub distribution_snapshots: Vec<DistributionSnapshot>,
     pub extra_data: E,
     pub reset_after_assignment: bool,
 }
@@ -63,6 +71,12 @@ impl<E: Debug, P: BasePositionsExt<E>> Distributor<'_, E, P> {
                     }
                 }
 
+                self.distribution_snapshots.push(DistributionSnapshot {
+                    timestamp: new_accrual_time,
+                    account: position.owner(),
+                    amount: accrued_in_interval,
+                });
+
                 accrued_points += accrued_in_interval;
 
                 position.set_last_accrued_at(new_accrual_time);
@@ -90,13 +104,15 @@ impl<E: Debug, P: BasePositionsExt<E>> Distributor<'_, E, P> {
         (&mut self.positions, &mut self.extra_data)
     }
 
-    pub fn finalize(
-        mut self,
-        time: NaiveDateTime,
-    ) -> anyhow::Result<(E, P, HashMap<Address, f64>)> {
+    pub fn finalize(mut self, time: NaiveDateTime) -> anyhow::Result<FinalizedDistributions<E, P>> {
         self.distribute_points(time)?;
 
-        Ok((self.extra_data, self.positions, self.points_by_owner))
+        Ok((FinalizedDistributions {
+            extra_data: self.extra_data,
+            positions: self.positions,
+            distributions: self.points_by_owner,
+            distribution_snapshots: self.distribution_snapshots,
+        }))
     }
 }
 
@@ -115,6 +131,7 @@ impl<'a> Distributor<'a, (), HashMap<Bytes, BasePosition>> {
                 .collect(),
             booster,
             points_by_owner: HashMap::new(),
+            distribution_snapshots: vec![],
             extra_data: (),
             reset_after_assignment,
         }
@@ -134,6 +151,7 @@ impl<'a> Distributor<'a, ConcentratedLiquidityAmmPool, ConcentratedLiquidityAmmP
             positions,
             booster: None,
             points_by_owner: HashMap::new(),
+            distribution_snapshots: vec![],
             extra_data: amm_pool,
             reset_after_assignment: false,
         }
@@ -156,6 +174,7 @@ impl<'a>
                 .collect(),
             booster: None,
             points_by_owner: HashMap::new(),
+            distribution_snapshots: vec![],
             extra_data: amm_pool,
             reset_after_assignment: false,
         }
