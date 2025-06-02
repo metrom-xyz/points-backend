@@ -4,6 +4,6 @@ CREATE TABLE distribution_snapshots (
     timestamp TIMESTAMP(0) NOT NULL,
     account BYTEA NOT NULL,
     amount DOUBLE PRECISION NOT NULL,
-    PRIMARY KEY (chain_id, campaign_id),
+    PRIMARY KEY (chain_id, campaign_id, timestamp),
     CONSTRAINT fk_campaign FOREIGN KEY (chain_id, campaign_id) REFERENCES campaigns(chain_id, id)
 );
