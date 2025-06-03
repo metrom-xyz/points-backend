@@ -1,4 +1,7 @@
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 use alloy::primitives::{Address, Bytes, U256};
 use anyhow::Context;
@@ -229,6 +232,15 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
     let updates = amm_subgraph_client
         .fetch_pool_updates_in_range(pool_id, from, to)
         .await?;
+
+    if campaign.id == 17 {
+        let mut seen = HashSet::new();
+        for item in updates.iter() {
+            if !seen.insert(item.timestamp) {
+                tracing::info!("UPDATES ARE DUPLICATEEEEEEED");
+            }
+        }
+    }
 
     for update in updates.into_iter() {
         distributor.distribute_points(update.timestamp)?;
@@ -607,9 +619,17 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
     }
 
     let amm_pool_and_positions = if let Some(activation_block) = activation_block {
+        if campaign.id == 17 {
+            tracing::info!("ACTIVATING CAMPAIGN WITH BLOCK {}", activation_block.number);
+        }
+
         let amm_pool = amm_subgraph_client
             .fetch_amm_pool_at_block(pool_id, activation_block.number)
             .await?;
+
+        if campaign.id == 17 {
+            tracing::info!("CAMPAIGN POOL: {:?}", amm_pool);
+        }
 
         match amm_pool {
             MixedLiquidityAmmPool::Concentrated(amm_pool) => {
@@ -617,6 +637,10 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
                     .as_concentrated()
                     .fetch_initial_campaign_positions(activation_block.number, pool_id)
                     .await?;
+
+                if campaign.id == 17 {
+                    tracing::info!("INITIAL CAMPAIGN POSITIONS: {:?}", raw_positions);
+                }
 
                 let mut positions = ConcentratedLiquidityAmmPoolPositions::default();
 

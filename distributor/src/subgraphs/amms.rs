@@ -40,6 +40,7 @@ pub trait FullRangeLiquidityAmmSubgraphClientExt:
     ) -> anyhow::Result<FullRangeLiquidityAmmPool>;
 }
 
+#[derive(Debug)]
 pub enum MixedLiquidityAmmPool {
     Concentrated(ConcentratedLiquidityAmmPool),
     FullRange(FullRangeLiquidityAmmPool),
