@@ -2089,7 +2089,7 @@ dependencies = [
 
 [[package]]
 name = "distributor"
-version = "1.16.1"
+version = "1.16.2"
 dependencies = [
  "alloy 0.11.1",
  "anyhow",
@@ -3240,9 +3240,9 @@ checksum = "78ca9ab1a0babb1e7d5695e3530886289c18cf2f87ec19a575a0abdce112e3a3"
 
 [[package]]
 name = "metrom-commons"
-version = "1.23.0"
+version = "1.23.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fc5163474fe5ddae343322c224c780929b5079d3b2e72caad59e226a6a249237"
+checksum = "5c4447b9f648ec7d6eae4a6bc46ae7d9fee618237ef5f0dd9e66b77602d38b8d"
 dependencies = [
  "alloy 0.12.6",
  "anyhow",
@@ -3278,9 +3278,9 @@ dependencies = [
 
 [[package]]
 name = "metrom-resolver-client"
-version = "0.3.15"
+version = "0.3.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3634ef384c119bba4e82a6d2729278423195fd7de24db8c48c1799ca120184d9"
+checksum = "108feb283315b7c7404cdaf3ee8148e9c7b8c00f89103bc11cc0663c10a42d6c"
 dependencies = [
  "alloy 0.12.6",
  "chrono",
@@ -3298,9 +3298,9 @@ dependencies = [
 
 [[package]]
 name = "metrom-resolver-commons"
-version = "0.2.14"
+version = "0.2.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e95a8e82f3b071f9640f0f4ce838c32aa9a3f21f2d8387c0ab25c567c01395f4"
+checksum = "87c1d8d4646be5012b70fd9ebc16e1d65f18a6c52d6987f16bcdfec9b3bf7d02"
 dependencies = [
  "alloy 0.12.6",
  "metrom-commons",
