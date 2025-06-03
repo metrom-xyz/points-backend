@@ -246,6 +246,10 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
             } => {
                 match positions.concentrated_position_by_id(&position_id) {
                     Some(position) => {
+                        if campaign.id == 17 {
+                            tracing::info!("LIQUIDITY CHANGE - Position id: {position_id}, owner: {owner} - POSITION FOUND, UPDATING IT");
+                        }
+
                         let previous_weight = position.base.weight;
 
                         let absolute_delta: U256 = delta
@@ -283,6 +287,10 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
                         }
                     }
                     None => {
+                        if campaign.id == 17 {
+                            tracing::info!("LIQUIDITY CHANGE - Position id: {position_id}, owner: {owner} - POSITION NOT FOUND, ADDING IT");
+                        }
+
                         let resolved_delta: U256 = delta.try_into().context("Negative removal")?;
 
                         positions.insert_concentrated(
