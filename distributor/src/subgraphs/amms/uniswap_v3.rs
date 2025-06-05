@@ -9,7 +9,7 @@ use metrom_commons::{
             ActiveTickAndLiquidityInRange, AmmSubgraphClient, ConcentratedLiquidityPoolState,
             ConcentratedLiquidityProcessingAmmSubgraphClient, Tick, TicksAmmSubgraphClient,
         },
-        uniswap_v3_amm_subgraph_schema as schema, SerdeAddress, SerdeF64,
+        uniswap_v3_amm_subgraph_schema as schema, SerdeAddress, SerdeU256,
     },
     types::{
         amm_pool_id::AmmPoolId,
@@ -38,7 +38,7 @@ struct Token {
 #[cynic(schema = "uniswap-v3-subgraph", graphql_type = "Pool")]
 struct PoolInformation {
     tick: i32,
-    price: SerdeF64,
+    sqrt_price_x96: SerdeU256,
     token0: Token,
     token1: Token,
 }
@@ -156,7 +156,7 @@ impl ConcentratedLiquidityAmmSubgraphClientExt for UniswapV3SubgraphClient {
 
         let PoolInformation {
             tick,
-            price,
+            sqrt_price_x96,
             token0,
             token1,
         } = self
@@ -184,7 +184,7 @@ impl ConcentratedLiquidityAmmSubgraphClientExt for UniswapV3SubgraphClient {
                 decimals: token1.decimals,
             },
             tick: tick,
-            price: price.0,
+            sqrt_price_x96: sqrt_price_x96.0,
         })
     }
 }

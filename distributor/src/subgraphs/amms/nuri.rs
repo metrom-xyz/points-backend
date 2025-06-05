@@ -10,7 +10,7 @@ use metrom_commons::{
             ConcentratedLiquidityProcessingAmmSubgraphClient,
             FullRangeLiquidityProcessingAmmSubgraphClient, Tick, TicksAmmSubgraphClient,
         },
-        nuri_amm_subgraph_schema as schema, SerdeAddress, SerdeF64, SerdeU256,
+        nuri_amm_subgraph_schema as schema, SerdeAddress, SerdeU256,
     },
     types::{
         amm_pool_id::AmmPoolId,
@@ -46,7 +46,7 @@ struct Token {
 #[cynic(schema = "nuri-subgraph", graphql_type = "ConcentratedPool")]
 struct ConcentratedPoolInformation {
     tick: i32,
-    price: SerdeF64,
+    sqrt_price_x96: SerdeU256,
     token0: Token,
     token1: Token,
 }
@@ -228,7 +228,7 @@ impl ConcentratedLiquidityAmmSubgraphClientExt for NuriSubgraphClient {
                 decimals: pool.token1.decimals,
             },
             tick: pool.tick,
-            price: pool.price.0,
+            sqrt_price_x96: pool.sqrt_price_x96.0,
         })
     }
 }
@@ -343,7 +343,7 @@ impl MixedLiquidityAmmSubgraphClientExt for NuriSubgraphClient {
                         decimals: concentrated_pool.token1.decimals,
                     },
                     tick: concentrated_pool.tick,
-                    price: concentrated_pool.price.0,
+                    sqrt_price_x96: concentrated_pool.sqrt_price_x96.0,
                 },
             ))
         } else if let Some(full_range_pool) = full_range_pool {

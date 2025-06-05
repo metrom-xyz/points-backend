@@ -41,7 +41,7 @@ pub fn concentrated_amm_pool_position_weight(
         position.upper_tick,
         position.liquidity,
         amm_pool.tick,
-        amm_pool.price,
+        amm_pool.sqrt_price_x96,
     )?;
 
     let token0_tvl = humanize_u256(
@@ -110,58 +110,4 @@ pub fn full_range_amm_pool_position_weight(
 
 pub fn scale_points(amount: f64) -> f64 {
     (amount * POINTS_SCALE).round() / POINTS_SCALE
-}
-
-#[cfg(test)]
-mod test {
-    use alloy::primitives::{address, Bytes, U256};
-    use chrono::Utc;
-
-    use crate::types::positions::{BasePosition, TokenAddressWithDecimals};
-
-    use super::*;
-
-    #[test]
-    pub fn test_concentrated_liquidity_weigh() {
-        let token0_address = address!("0x0000baa0b1678229863c0a941c1056b83a1955f5");
-        let token1_address = Address::random();
-
-        let mut resolved_token_prices = HashMap::new();
-        resolved_token_prices.insert(token0_address, 1.0);
-        resolved_token_prices.insert(token1_address, 10_000.0);
-
-        let weight = concentrated_amm_pool_position_weight(
-            &ConcentratedLiquidityAmmPoolPosition {
-                base: BasePosition {
-                    id: Bytes::new(),
-                    owner: Address::random(),
-                    last_accrued_at: Utc::now().naive_utc(),
-                    minimum_weight: 0.0,
-                    weight: 0.0,
-                },
-                lower_tick: -276450,
-                upper_tick: -276200,
-                liquidity: U256::from_str_radix("1964799596295725", 10).unwrap(),
-                alm_strategy_id: None,
-            },
-            &ConcentratedLiquidityAmmPool {
-                token0: TokenAddressWithDecimals {
-                    address: token0_address,
-                    decimals: 18,
-                },
-                token1: TokenAddressWithDecimals {
-                    address: token1_address,
-                    decimals: 6,
-                },
-                tick: -276210,
-                price: 1.0,
-            },
-            false,
-            Some(token0_address),
-            Arc::new(resolved_token_prices),
-        )
-        .unwrap();
-
-        println!("weight: {}", weight)
-    }
 }

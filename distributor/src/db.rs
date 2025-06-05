@@ -513,7 +513,7 @@ impl Db {
                     token1_address,
                     token1_decimals,
                     tick,
-                    price
+                    sqrt_price_x96
                 FROM concentrated_liquidity_amm_pools
                 WHERE chain_id = $1 AND campaign_id = $2",
                 &[&chain_id, &campaign_id],
@@ -536,7 +536,7 @@ impl Db {
                 decimals: row.try_get("token1_decimals")?,
             },
             tick: row.try_get("tick")?,
-            price: row.try_get("price")?,
+            sqrt_price_x96: row.try_get("sqrt_price_x96")?,
         };
 
         let rows = self
@@ -1236,11 +1236,11 @@ impl Db {
                         token1_address,
                         token1_decimals,
                         tick,
-                        price
+                        sqrt_price_x96
                     )
                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
                     ON CONFLICT (chain_id, campaign_id)
-                    DO UPDATE SET tick = EXCLUDED.tick, price = EXCLUDED.price",
+                    DO UPDATE SET tick = EXCLUDED.tick, sqrt_price_x96 = EXCLUDED.sqrt_price_x96",
                     &[
                         &updated_campaign.chain_id,
                         &updated_campaign.id,
@@ -1249,7 +1249,7 @@ impl Db {
                         &amm_pool.token1.address.0,
                         &amm_pool.token1.decimals,
                         &amm_pool.tick,
-                        &amm_pool.price,
+                        &amm_pool.sqrt_price_x96,
                     ],
                 )
                 .await

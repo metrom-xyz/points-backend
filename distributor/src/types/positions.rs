@@ -1,6 +1,7 @@
 use std::{collections::HashMap, fmt::Debug, sync::Arc};
 
-use alloy::primitives::{Address, Bytes, U256};
+use alloy::primitives::{Address, Bytes, I256, U256};
+use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::{constants::U256_1_000_000, subgraphs::SerdeAddress};
 use serde::Deserialize;
@@ -88,7 +89,7 @@ pub struct ConcentratedLiquidityAmmPool {
     pub token0: TokenAddressWithDecimals,
     pub token1: TokenAddressWithDecimals,
     pub tick: i32,
-    pub price: f64,
+    pub sqrt_price_x96: U256,
 }
 
 #[derive(Debug)]
@@ -183,6 +184,56 @@ impl ConcentratedLiquidityAmmPoolPosition {
         position.base.minimum_weight = weight;
 
         Ok(position)
+    }
+
+    pub fn update(
+        &mut self,
+        liquidity_delta: I256,
+        timestamp: NaiveDateTime,
+        amm_pool: &ConcentratedLiquidityAmmPool,
+        invert_tokens: bool,
+        weight_target_token: Option<Address>,
+        resolved_token_prices: Arc<HashMap<Address, f64>>,
+    ) -> anyhow::Result<()> {
+        let previous_weight = self.base.weight;
+
+        let absolute_delta: U256 = liquidity_delta
+            .abs()
+            .try_into()
+            .with_context(|| format!("Invalid liquidity delta {liquidity_delta}"))?;
+
+        if liquidity_delta.is_negative() {
+            self.liquidity = self
+                .liquidity
+                .checked_sub(absolute_delta)
+                .with_context(|| {
+                    format!(
+                        "Removed more than allowed on position owned by {} (has {}, removed {})",
+                        self.base.owner, self.liquidity, absolute_delta
+                    )
+                })?;
+        } else {
+            self.liquidity += absolute_delta;
+        }
+
+        self.base.weight = concentrated_amm_pool_position_weight(
+            self,
+            amm_pool,
+            invert_tokens,
+            weight_target_token,
+            resolved_token_prices,
+        )?;
+
+        if previous_weight == 0.0 && self.base.weight > 0.0 {
+            // the position is now ready to accrue points
+            // again, let's reset every counter
+            self.base.minimum_weight = self.base.weight;
+            self.base.last_accrued_at = timestamp;
+        } else if self.base.weight < self.base.minimum_weight {
+            self.base.minimum_weight = self.base.weight;
+        }
+
+        Ok(())
     }
 }
 
@@ -344,6 +395,45 @@ impl ConcentratedLiquidityAmmPoolPositions {
 
     pub fn alm_strategy_by_id(&mut self, id: &Bytes) -> Option<&mut AlmStrategy> {
         self.alm_strategies.get_mut(id)
+    }
+
+    pub fn update_weights(
+        &mut self,
+        timestamp: NaiveDateTime,
+        amm_pool: &ConcentratedLiquidityAmmPool,
+        invert_tokens: bool,
+        weight_target_token: Option<Address>,
+        resolved_token_prices: Arc<HashMap<Address, f64>>,
+    ) -> anyhow::Result<()> {
+        // update standalone positions
+        for position in self.standalone.values_mut() {
+            position.update(
+                I256::ZERO,
+                timestamp,
+                &amm_pool,
+                invert_tokens,
+                weight_target_token,
+                resolved_token_prices.clone(),
+            )?;
+        }
+
+        // update underlying alm positions
+        for alm_strategy in self.alm_strategies.values_mut() {
+            for position in alm_strategy.underlying_positions.values_mut() {
+                position.update(
+                    I256::ZERO,
+                    timestamp,
+                    &amm_pool,
+                    invert_tokens,
+                    weight_target_token,
+                    resolved_token_prices.clone(),
+                )?;
+            }
+        }
+
+        self.update_alm_weights(timestamp)?;
+
+        Ok(())
     }
 
     pub fn update_alm_weights(&mut self, timestamp: NaiveDateTime) -> anyhow::Result<()> {

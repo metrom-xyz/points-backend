@@ -5,7 +5,7 @@ edition = "2021"
 rust-version.workspace = true
 
 [dependencies]
-alloy = { version = "0.11.1", features = ["postgres", "getrandom"] }
+alloy = { version = "1.0.9", features = ["postgres", "getrandom"] }
 anyhow = "1.0.98"
 async-trait = "0.1.85"
 chrono = "0.4.39"
@@ -13,8 +13,8 @@ commons = { path = "../commons" }
 cynic = "3.9.1"
 deadpool-postgres = "0.14.1"
 futures = "0.3.31"
-metrom-commons = "1.23.1"
-metrom-resolver-client = "0.3.16"
+metrom-commons = "1.24.0"
+metrom-resolver-client = "0.3.18"
 reqwest = { version = "0.12.12", features = ["json"] }
 ruint = "1.12.4"
 serde = { version = "1.0.217", features = ["derive"] }

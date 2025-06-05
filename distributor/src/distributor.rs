@@ -107,12 +107,12 @@ impl<E: Debug, P: BasePositionsExt<E>> Distributor<'_, E, P> {
     pub fn finalize(mut self, time: NaiveDateTime) -> anyhow::Result<FinalizedDistributions<E, P>> {
         self.distribute_points(time)?;
 
-        Ok((FinalizedDistributions {
+        Ok(FinalizedDistributions {
             extra_data: self.extra_data,
             positions: self.positions,
             distributions: self.points_by_owner,
             distribution_snapshots: self.distribution_snapshots,
-        }))
+        })
     }
 }
 
