@@ -362,7 +362,7 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
 
         positions.update_weights(
             update.timestamp,
-            &amm_pool,
+            amm_pool,
             invert_tokens,
             weight_target_token,
             resolved_token_prices.clone(),

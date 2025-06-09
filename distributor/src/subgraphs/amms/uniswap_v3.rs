@@ -183,7 +183,7 @@ impl ConcentratedLiquidityAmmSubgraphClientExt for UniswapV3SubgraphClient {
                 address: token1.id.0,
                 decimals: token1.decimals,
             },
-            tick: tick,
+            tick,
             sqrt_price_x96: sqrt_price_x96.0,
         })
     }

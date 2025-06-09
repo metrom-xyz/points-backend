@@ -20,6 +20,7 @@ use crate::{
 #[cfg_attr(test, mockall_double::double)]
 use crate::{db::Db, subgraphs::liquity_v2::LiquityV2SubgraphClient};
 
+#[allow(clippy::too_many_arguments)]
 pub async fn process_base_campaign(
     db: Arc<Db>,
     protocols_subgraph_registry: Arc<ProtocolsSubgraphRegistry>,

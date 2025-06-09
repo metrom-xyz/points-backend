@@ -262,7 +262,7 @@ async fn fetch_liquidity_land_boosters(
             booster.positions.extend(
                 response
                     .into_iter()
-                    .map(|position| (position.wallet_address.0, position.date)),
+                    .map(|position| (position.wallet_address.0, position.date.naive_utc())),
             );
         }
     }
