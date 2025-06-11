@@ -18,7 +18,10 @@ use metrom_commons::{
 use metrom_resolver_client::ResolverClient;
 use protocols_subgraph_registry::ProtocolsSubgraphRegistry;
 
-use crate::{tasks::UpdateCampaignsParams, types::config::Config};
+use crate::{
+    tasks::UpdateCampaignsParams,
+    types::config::{Config, DexProtocolType},
+};
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
@@ -59,14 +62,27 @@ pub async fn start() {
         }
 
         for (brand, by_amm) in chain_config.protocols.dexes.into_iter() {
-            for (amm, url) in by_amm {
-                protocols_subgraph_registry
-                    .add_amm(brand.clone(), amm, url)
-                    .unwrap_or_else(|err| {
-                        panic!(
-                            "Could not add AMM protocol {brand} with AMM {amm} to protocols subgraph registry: {err:?}"
-                        )
-                    });
+            for (amm, config) in by_amm {
+                match config.r#type {
+                    DexProtocolType::Liquidity => {
+                        protocols_subgraph_registry
+                            .add_amm_liquidity(brand.clone(), amm, config.subgraph_url)
+                            .unwrap_or_else(|err| {
+                                panic!(
+                                    "Could not add AMM protocol {brand} with AMM {amm} to AMM liquidity subgraph registry: {err:?}"
+                                )
+                            });
+                    }
+                    DexProtocolType::Swaps { pool_id } => {
+                        protocols_subgraph_registry
+                            .add_amm_swap(chain_id, amm, config.subgraph_url, pool_id)
+                            .unwrap_or_else(|err| {
+                                panic!(
+                                    "Could not add AMM protocol {brand} with AMM {amm} to AMM swaps subgraph registry: {err:?}"
+                                )
+                            });
+                    }
+                }
             }
         }
 

@@ -1,5 +1,6 @@
 pub mod croc;
 pub mod curve;
+pub mod curve_swaps;
 pub mod nuri;
 pub mod uniswap_v3;
 pub mod velodrome;
@@ -67,6 +68,5 @@ pub trait SwapsAmmSubgraphClient: Sync + Send + 'static {
         &self,
         from: NaiveDateTime,
         to: NaiveDateTime,
-        pool_id: AmmPoolId,
     ) -> anyhow::Result<Vec<AmmPoolSwap>>;
 }
