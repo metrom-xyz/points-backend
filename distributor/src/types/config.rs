@@ -28,7 +28,6 @@ pub struct LiquityV2ProtocolConfig {
 #[derive(Deserialize)]
 #[serde(rename_all = "kebab-case")]
 #[serde(tag = "type")]
-
 pub enum DexProtocolType {
     Liquidity,
     Swaps { pool_id: AmmPoolId },
