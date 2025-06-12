@@ -12,6 +12,7 @@ pub struct DbConfig {
 pub struct BrandConfig {
     pub name: String,
     pub slug: String,
+    pub liquidity_land_endpoint: Option<String>
 }
 
 #[derive(Debug, Deserialize)]

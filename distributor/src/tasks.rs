@@ -5,6 +5,7 @@ use std::{collections::HashMap, sync::Arc};
 use alloy::primitives::Address;
 use anyhow::Context;
 use chrono::NaiveDateTime;
+use commons::LiquidityLandPosition;
 use metrom_commons::{clients::defillama::DefiLlamaClient, types::LightBlock};
 use metrom_resolver_client::ResolverClient;
 use process::{
@@ -17,10 +18,7 @@ use tokio::task::JoinSet;
 use crate::{
     distributor::Booster,
     protocols_subgraph_registry::ProtocolsSubgraphRegistry,
-    types::{
-        campaign::{Campaign, CampaignTarget},
-        positions::LiquidityLandPosition,
-    },
+    types::campaign::{Campaign, CampaignTarget},
 };
 
 #[cfg_attr(test, mockall_double::double)]
