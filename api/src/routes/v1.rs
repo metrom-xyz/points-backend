@@ -1,5 +1,6 @@
 use utoipa::OpenApi;
 
+pub mod liquidity_land;
 pub mod points;
 
 #[derive(OpenApi)]
@@ -7,7 +8,8 @@ pub mod points;
     paths(
         points::get_user_points,
         points::get_campaign_distributions,
-        points::get_leaderboard
+        points::get_leaderboard,
+        liquidity_land::get_accounts
     ),
     tags((name = "v1", description = "V1 APIs"))
 )]

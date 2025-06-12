@@ -74,6 +74,13 @@ pub async fn start() {
         .and_then(routes::v1::points::get_campaign_distributions)
         .with(trace_route_success("/api/v1/points/campaigns"));
 
+    let get_liquidity_land_accounts = v1_filter
+        .clone()
+        .and(warp::path!("liquidity-land" / "users"))
+        .and(warp::any().map(move || config.brand.liquidity_land_endpoint.clone()))
+        .and_then(routes::v1::liquidity_land::get_accounts)
+        .with(trace_route_success("/api/v1/liquidity-land/users"));
+
     let cors = warp::cors()
         .allow_any_origin()
         .allow_method(warp::http::Method::GET)
@@ -86,6 +93,7 @@ pub async fn start() {
             .or(get_user_points)
             .or(get_campaign_distributions)
             .or(get_leaderboard)
+            .or(get_liquidity_land_accounts)
             .recover(handle_rejection)
             .with(cors),
     )

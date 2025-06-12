@@ -1,5 +1,7 @@
 use std::{fmt::Display, str::FromStr};
 
+use chrono::{DateTime, Utc};
+use metrom_commons::subgraphs::SerdeAddress;
 use postgres_types::{FromSql, ToSql};
 use serde::{Deserialize, Serialize};
 
@@ -66,4 +68,15 @@ impl ToSql for SupportedAmm {
     postgres_types::accepts!(VARCHAR);
 
     postgres_types::to_sql_checked!();
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiquidityLandPosition {
+    pub wallet_address: SerdeAddress,
+    pub date: DateTime<Utc>,
+    #[allow(dead_code)]
+    pub total_value_usd: Option<f64>,
+    #[allow(dead_code)]
+    pub referal_address: Option<SerdeAddress>,
 }
