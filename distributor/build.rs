@@ -7,6 +7,10 @@ fn main() {
         .from_sdl_file("../subgraphs/amms/curve.graphql")
         .unwrap();
 
+    cynic_codegen::register_schema("curve-swaps-subgraph")
+        .from_sdl_file("../subgraphs/amms/curve-swaps.graphql")
+        .unwrap();
+
     cynic_codegen::register_schema("nuri-subgraph")
         .from_sdl_file("../subgraphs/amms/nuri.graphql")
         .unwrap();

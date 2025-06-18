@@ -44,7 +44,7 @@ impl<E: Debug, P: BasePositionsExt<E>> Distributor<'_, E, P> {
 
         for position in self.positions.resolved()? {
             if !position.is_active_based_on_extra_data(&self.extra_data)
-                || position.minimum_weight() == 0.0
+                || position.minimum_weight() <= 0.0
                 || DEFAULT_BLACKLISTED_ADDRESSES.contains(&position.owner())
             {
                 continue;
@@ -55,8 +55,7 @@ impl<E: Debug, P: BasePositionsExt<E>> Distributor<'_, E, P> {
             let mut accrued_points = 0.0;
 
             for _ in 0..(accrual_interval / self.campaign.interval_seconds) {
-                let mut accrued_in_interval =
-                    position.minimum_weight().max(0.0) * self.campaign.multiplier;
+                let mut accrued_in_interval = position.minimum_weight() * self.campaign.multiplier;
 
                 let new_accrual_time = position.last_accrued_at()
                     + Duration::from_secs(self.campaign.interval_seconds as u64);

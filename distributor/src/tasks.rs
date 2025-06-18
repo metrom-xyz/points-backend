@@ -179,7 +179,6 @@ async fn update_campaign(
                 resolved_token_prices,
                 from,
                 to,
-                &target.dex,
                 target.pool_id,
                 target.token_address,
             )

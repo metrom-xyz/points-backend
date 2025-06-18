@@ -1,4 +1,3 @@
-use alloy::primitives::Bytes;
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
@@ -9,26 +8,22 @@ use metrom_commons::{
             curve::CurveSubgraphClient as CommonsCurveSubgraphClient, AmmSubgraphClient,
             FullRangeLiquidityProcessingAmmSubgraphClient,
         },
-        curve_amm_subgraph_schema as schema, SerdeAddress, SerdeBytes, SerdeU256,
+        curve_amm_subgraph_schema as schema, SerdeAddress, SerdeU256,
     },
     types::{
         amm_pool_id::AmmPoolId,
         positions::FullRangeAmmPoolLiquidityPositions,
         updates::{FullRangeAmmPoolUpdateEvent, Update},
     },
-    utils::{humanize_u256, u256_to_naive_date_time},
+    utils::humanize_u256,
 };
 
 use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
-    subgraphs::SortableUpdate,
-    types::{
-        positions::{FullRangeLiquidityAmmPool, TokenAddressWithTvl},
-        updates::AmmPoolSwap,
-    },
+    types::positions::{FullRangeLiquidityAmmPool, TokenAddressWithTvl},
 };
 
-use super::{FullRangeLiquidityAmmSubgraphClientExt, SwapsAmmSubgraphClient};
+use super::FullRangeLiquidityAmmSubgraphClientExt;
 
 // pool information query structs
 
@@ -62,50 +57,6 @@ struct PoolInformationAtBlockVariables {
 struct PoolInformationAtBlockQuerry {
     #[arguments(id: $pool)]
     pool: Option<PoolInformation>,
-}
-
-// swaps in range query struct
-
-#[derive(QueryFragment, Debug)]
-#[cynic(schema = "curve-subgraph", graphql_type = "Token")]
-struct WrappedTokenData {
-    id: SerdeAddress,
-    decimals: SerdeU256,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(schema = "curve-subgraph", graphql_type = "Swap")]
-struct Swap {
-    id: SerdeBytes,
-    timestamp: SerdeU256,
-    from: SerdeAddress,
-    token_in: WrappedTokenData,
-    amount_in: SerdeU256,
-    token_out: WrappedTokenData,
-    amount_out: SerdeU256,
-}
-
-#[derive(QueryVariables, Debug)]
-struct PoolSwapsInRangeVariables {
-    from: Option<SerdeU256>,
-    to: Option<SerdeU256>,
-    page_size: i32,
-    pool: String,
-    last_id: Option<SerdeBytes>,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "curve-subgraph",
-    graphql_type = "Query",
-    variables = "PoolSwapsInRangeVariables"
-)]
-struct PoolSwapsInRangeQuery {
-    #[arguments(
-        first: $page_size,
-        where: { id_gt: $last_id, pool: $pool, timestamp_gt: $from, timestamp_lte: $to }
-    )]
-    swaps: Vec<Swap>,
 }
 
 pub struct CurveSubgraphClient(CommonsCurveSubgraphClient);
@@ -202,83 +153,6 @@ impl FullRangeLiquidityAmmSubgraphClientExt for CurveSubgraphClient {
     }
 }
 
-#[async_trait::async_trait]
-impl SwapsAmmSubgraphClient for CurveSubgraphClient {
-    async fn fetch_swaps_in_range(
-        &self,
-        from: NaiveDateTime,
-        to: NaiveDateTime,
-        pool_id: AmmPoolId,
-    ) -> anyhow::Result<Vec<AmmPoolSwap>> {
-        if to <= from {
-            anyhow::bail!("Invalid range {to} <= {from}");
-        }
-
-        let page_size = SUBGRAPH_PAGE_SIZE / 3;
-
-        let from = from.and_utc().timestamp();
-        let from = Some(SerdeU256(from.try_into()?));
-
-        let to = to.and_utc().timestamp();
-        let to = Some(SerdeU256(to.try_into()?));
-
-        let mut last_id = Bytes::new();
-
-        let mut swaps = vec![];
-        loop {
-            let subgraph_swaps = self
-                .0
-                .client()
-                .query(PoolSwapsInRangeQuery::build(PoolSwapsInRangeVariables {
-                    from,
-                    to,
-                    page_size: page_size as i32,
-                    pool: pool_id.encode_hex_with_prefix(),
-                    last_id: Some(last_id.clone().into()),
-                }))
-                .await?
-                .swaps;
-
-            last_id = if subgraph_swaps.len() < SUBGRAPH_PAGE_SIZE {
-                Bytes::new()
-            } else {
-                subgraph_swaps.last().unwrap().id.0.clone()
-            };
-
-            for subgraph_swap in subgraph_swaps.into_iter() {
-                let token_in_decimals: i32 = subgraph_swap.token_in.decimals.0.try_into()?;
-                let token_out_decimals: i32 = subgraph_swap.token_out.decimals.0.try_into()?;
-
-                swaps.push(SortableUpdate {
-                    update_id: subgraph_swap.id.0,
-                    update: AmmPoolSwap {
-                        timestamp: u256_to_naive_date_time(subgraph_swap.timestamp.0)?,
-                        from: subgraph_swap.from.0,
-                        token_in: subgraph_swap.token_in.id.0,
-                        amount_in: humanize_u256(
-                            subgraph_swap.amount_in.0,
-                            token_in_decimals as u8,
-                        )?,
-                        token_out: subgraph_swap.token_out.id.0,
-                        amount_out: humanize_u256(
-                            subgraph_swap.amount_out.0,
-                            token_out_decimals as u8,
-                        )?,
-                    },
-                });
-            }
-
-            if last_id.is_empty() {
-                break;
-            }
-        }
-
-        swaps.sort_by_key(|update| update.update_id.clone());
-
-        Ok(swaps.into_iter().map(|update| update.update).collect())
-    }
-}
-
 #[cfg(test)]
 mockall::mock! {
     pub CurveSubgraphClient {}
@@ -312,16 +186,5 @@ mockall::mock! {
             pool_id: AmmPoolId,
             block_number: i64,
         ) -> anyhow::Result<FullRangeLiquidityAmmPool>;
-    }
-
-
-    #[async_trait::async_trait]
-    impl SwapsAmmSubgraphClient for CurveSubgraphClient {
-        async fn fetch_swaps_in_range(
-            &self,
-            from: NaiveDateTime,
-            to: NaiveDateTime,
-            pool_id: AmmPoolId,
-        ) -> anyhow::Result<Vec<AmmPoolSwap>>;
     }
 }

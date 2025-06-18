@@ -25,7 +25,6 @@ pub async fn process_amm_pool_net_swap_volume_campaign(
     resolved_token_prices: Arc<HashMap<Address, f64>>,
     from: NaiveDateTime,
     to: NaiveDateTime,
-    dex: &String,
     pool_id: AmmPoolId,
     target_token_address: Address,
 ) -> anyhow::Result<ProcessedCampaign> {
@@ -38,17 +37,18 @@ pub async fn process_amm_pool_net_swap_volume_campaign(
             )
         })?;
 
-    let amm_subgraph_client = protocols_subgraph_registry.try_get_swaps(dex)?;
+    let amm_subgraph_client =
+        protocols_subgraph_registry.try_get_swaps(campaign.chain_id, &pool_id)?;
 
-    let positions = db
-        .get_campaign_base_positions(campaign.chain_id, campaign.id)
-        .await?;
+    let mut distributor = Distributor::from_base_positions(
+        campaign,
+        db.get_campaign_base_positions(campaign.chain_id, campaign.id)
+            .await?,
+        None,
+        true,
+    );
 
-    let mut distributor = Distributor::from_base_positions(campaign, positions, None, true);
-
-    let swaps = amm_subgraph_client
-        .fetch_swaps_in_range(from, to, pool_id)
-        .await?;
+    let swaps = amm_subgraph_client.fetch_swaps_in_range(from, to).await?;
 
     for swap in swaps.into_iter() {
         distributor.distribute_points(swap.timestamp)?;
@@ -106,7 +106,7 @@ mod test {
     use commons::SupportedAmm;
 
     #[cfg_attr(test, mockall_double::double)]
-    use crate::subgraphs::amms::curve::CurveSubgraphClient;
+    use crate::subgraphs::amms::curve_swaps::CurveSwapSubgraphClient;
 
     macro_rules! test_scenario {
         ({
@@ -156,20 +156,20 @@ mod test {
                 .return_once(move |_, _| Ok(positions));
 
             let pool_id = AmmPoolId::B256(alloy::primitives::B256::random());
-            let mut amm_subgraph_client = CurveSubgraphClient::default();
+            let mut amm_subgraph_client = CurveSwapSubgraphClient::default();
             amm_subgraph_client.expect_fetch_swaps_in_range()
                 .times(1)
-                .withf(move |arg_from, arg_to, _| {
+                .withf(move |arg_from, arg_to| {
                     assert_eq!(*arg_from, from);
                     assert_eq!(*arg_to, to);
                     true
                 })
-                .return_once(move |_, _, _| Ok(vec![$($update),*]));
+                .return_once(move |_, _| Ok(vec![$($update),*]));
 
             let mut amms_registry = ProtocolsSubgraphRegistry::default();
             let dex: String = "foo".into();
             let amm = SupportedAmm::Croc;
-            amms_registry.add_mocked_swaps_amm(dex.clone(), Box::new(amm_subgraph_client)).unwrap();
+            amms_registry.add_mocked_swaps_amm(chain_id, pool_id, Box::new(amm_subgraph_client)).unwrap();
 
             let mut resolved_token_prices = HashMap::new();
             resolved_token_prices.insert($campaign_target_token_address, 1.0);
@@ -197,7 +197,6 @@ mod test {
                 Arc::new(resolved_token_prices),
                 from,
                 to,
-                &dex,
                 pool_id,
                 $campaign_target_token_address
             )
