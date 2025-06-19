@@ -2,11 +2,11 @@ name: Distributor Docker
 on:
   push:
     tags:
-      - lv2d/distributor/v*
+      - distributor/v*
 env:
   REGISTRY: ghcr.io
   ORG_NAME: metrom-xyz
-  IMAGE_NAME: lv2d/distributor
+  IMAGE_NAME: points-distributor
 jobs:
   build-and-push:
     runs-on: ubuntu-latest
@@ -29,7 +29,7 @@ jobs:
         uses: docker/metadata-action@v3
         with:
           tags: |
-            type=match,pattern=lv2d-distributor-(.*),group=1
+            type=match,pattern=distributor-(.*),group=1
             type=sha,prefix=
           images: ${{ env.REGISTRY }}/${{ env.ORG_NAME }}/${{ env.IMAGE_NAME }}
       - name: Build and push Docker image
