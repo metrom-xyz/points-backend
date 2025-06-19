@@ -34,7 +34,7 @@ pub async fn process_base_campaign(
     let subgraph_client = protocols_subgraph_registry.try_get_liquity_v2(&campaign.brand)?;
 
     let positions = if let Some(activation_block) = activation_block {
-        let positions = if let CampaignTarget::Debt(_) = campaign.target {
+        let positions = if let CampaignTarget::LiquityV2Debt(_) = campaign.target {
             subgraph_client
                 .fetch_minted_debt_positions_at_block(activation_block.number, target.collateral)
                 .await
@@ -88,7 +88,7 @@ pub async fn process_base_campaign(
         false,
     );
 
-    if let CampaignTarget::Debt(_) = campaign.target {
+    if let CampaignTarget::LiquityV2Debt(_) = campaign.target {
         fetch_and_process_debt_updates(
             subgraph_client,
             from,
@@ -265,8 +265,8 @@ mod test {
     };
 
     enum MockedUpdates {
-        Debt(Vec<Update<LiquityV2MintedDebtUpdateEvent>>),
-        StabilityPool(Vec<Update<LiquityV2StabilityPoolUpdateEvent>>),
+        LiquityV2Debt(Vec<Update<LiquityV2MintedDebtUpdateEvent>>),
+        LiquityV2StabilityPool(Vec<Update<LiquityV2StabilityPoolUpdateEvent>>),
     }
 
     macro_rules! test_scenario {
@@ -340,7 +340,7 @@ mod test {
             liquidity_land_boosters.insert(brand.clone(), liquidity_land_booster);
 
             match $updates {
-                MockedUpdates::Debt(updates) => {
+                MockedUpdates::LiquityV2Debt(updates) => {
                     liquity_v2_subgraph_client.expect_fetch_minted_debt_updates_in_range()
                         .times(1)
                         .withf(move |arg_from, arg_to, arg_collateral| {
@@ -351,7 +351,7 @@ mod test {
                         })
                         .return_once(move |_, _, _| Ok(updates));
                 }
-                MockedUpdates::StabilityPool(updates) => {
+                MockedUpdates::LiquityV2StabilityPool(updates) => {
                     liquity_v2_subgraph_client.expect_fetch_stability_pool_updates_in_range()
                         .times(1)
                         .withf(move |arg_from, arg_to, arg_collateral| {
@@ -382,8 +382,8 @@ mod test {
                     to,
                     updated_at: Some(chrono::DateTime::from_timestamp(0, 0).unwrap().naive_utc()),
                     target: match $updates {
-                        MockedUpdates::Debt(_) => CampaignTarget::Debt(LiquityCollateralTarget { collateral: $campaign_target }),
-                        MockedUpdates::StabilityPool(_) => CampaignTarget::StabilityPool(LiquityCollateralTarget { collateral: $campaign_target }),
+                        MockedUpdates::LiquityV2Debt(_) => CampaignTarget::LiquityV2Debt(LiquityCollateralTarget { collateral: $campaign_target }),
+                        MockedUpdates::LiquityV2StabilityPool(_) => CampaignTarget::LiquityV2StabilityPool(LiquityCollateralTarget { collateral: $campaign_target }),
                     },
                     interval_seconds: $campaign_interval_seconds,
                     multiplier: $campaign_multiplier,
@@ -428,7 +428,7 @@ mod test {
                 weight: 1000.0,
                 minimum_weight: 1000.0
             }],
-            updates: MockedUpdates::Debt(vec![]),
+            updates: MockedUpdates::LiquityV2Debt(vec![]),
             liquidity_land_multiplier: 1.0,
             liquidity_land_positions: [],
             distributions: [{ account: position_owner, amount: 1000.0 }]
@@ -448,7 +448,7 @@ mod test {
                 weight: 1000.0,
                 minimum_weight: 1000.0
             }],
-            updates: MockedUpdates::Debt(vec![]),
+            updates: MockedUpdates::LiquityV2Debt(vec![]),
             liquidity_land_multiplier: 1.0,
             liquidity_land_positions: [],
             distributions: [{ account: position_owner, amount: 2000.0 }]
@@ -468,7 +468,7 @@ mod test {
                 weight: 1000.0,
                 minimum_weight: 1000.0
             }],
-            updates: MockedUpdates::Debt(vec![]),
+            updates: MockedUpdates::LiquityV2Debt(vec![]),
             liquidity_land_multiplier: 1.0,
             liquidity_land_positions: [],
             distributions: [{ account: position_owner, amount: 4000.0 }]
@@ -493,7 +493,7 @@ mod test {
                 weight: 1000.0,
                 minimum_weight: 1000.0
             }],
-            updates: MockedUpdates::StabilityPool(vec![]),
+            updates: MockedUpdates::LiquityV2StabilityPool(vec![]),
             liquidity_land_multiplier: 1.0,
             liquidity_land_positions: [],
             distributions: [{ account: position_owner, amount: 1000.0 }]
@@ -513,7 +513,7 @@ mod test {
                 weight: 1000.0,
                 minimum_weight: 1000.0
             }],
-            updates: MockedUpdates::StabilityPool(vec![]),
+            updates: MockedUpdates::LiquityV2StabilityPool(vec![]),
             liquidity_land_multiplier: 1.0,
             liquidity_land_positions: [],
             distributions: [{ account: position_owner, amount: 2000.0 }]
@@ -533,7 +533,7 @@ mod test {
                 weight: 1000.0,
                 minimum_weight: 1000.0
             }],
-            updates: MockedUpdates::StabilityPool(vec![]),
+            updates: MockedUpdates::LiquityV2StabilityPool(vec![]),
             liquidity_land_multiplier: 1.0,
             liquidity_land_positions: [],
             distributions: [{ account: position_owner, amount: 4000.0 }]
@@ -558,7 +558,7 @@ mod test {
                 weight: 1000.0,
                 minimum_weight: 1000.0
             }],
-            updates: MockedUpdates::Debt(
+            updates: MockedUpdates::LiquityV2Debt(
                 vec![
                     Update {
                         timestamp: timestamp!(3),
@@ -589,7 +589,7 @@ mod test {
                 weight: 1000.0,
                 minimum_weight: 1000.0
             }],
-            updates: MockedUpdates::Debt(
+            updates: MockedUpdates::LiquityV2Debt(
                 vec![
                     Update {
                         timestamp: timestamp!(3),
@@ -620,7 +620,7 @@ mod test {
                 weight: 1000.0,
                 minimum_weight: 1000.0
             }],
-            updates: MockedUpdates::Debt(
+            updates: MockedUpdates::LiquityV2Debt(
                 vec![
                     Update {
                         timestamp: timestamp!(3),
@@ -651,7 +651,7 @@ mod test {
                 weight: 1000.0,
                 minimum_weight: 1000.0
             }],
-            updates: MockedUpdates::Debt(
+            updates: MockedUpdates::LiquityV2Debt(
                 vec![
                     Update {
                         timestamp: timestamp!(3),
@@ -682,7 +682,7 @@ mod test {
                 weight: 1000.0,
                 minimum_weight: 1000.0
             }],
-            updates: MockedUpdates::Debt(
+            updates: MockedUpdates::LiquityV2Debt(
                 vec![
                     Update {
                         timestamp: timestamp!(3),
@@ -716,7 +716,7 @@ mod test {
                 multiplier: 1.0
             },
             positions: [],
-            updates: MockedUpdates::Debt(
+            updates: MockedUpdates::LiquityV2Debt(
                 vec![
                     Update {
                         timestamp: timestamp!(7),
@@ -742,7 +742,7 @@ mod test {
                 multiplier: 1.0
             },
             positions: [],
-            updates: MockedUpdates::Debt(
+            updates: MockedUpdates::LiquityV2Debt(
                 vec![
                     Update {
                         timestamp: timestamp!(5),
@@ -773,7 +773,7 @@ mod test {
                 weight: 1000.0,
                 minimum_weight: 1000.0
             }],
-            updates: MockedUpdates::Debt(
+            updates: MockedUpdates::LiquityV2Debt(
                 vec![
                     Update {
                         timestamp: timestamp!(3),
@@ -803,7 +803,7 @@ mod test {
                 weight: 1000.0,
                 minimum_weight: 1000.0
             }],
-            updates: MockedUpdates::Debt(
+            updates: MockedUpdates::LiquityV2Debt(
                 vec![
                     Update {
                         timestamp: timestamp!(3),
@@ -842,7 +842,7 @@ mod test {
                 weight: 1000.0,
                 minimum_weight: 1000.0
             }],
-            updates: MockedUpdates::Debt(
+            updates: MockedUpdates::LiquityV2Debt(
                 vec![
                     Update {
                         timestamp: timestamp!(3),
@@ -895,7 +895,7 @@ mod test {
                     minimum_weight: 500.0
                 }
             ],
-            updates: MockedUpdates::Debt(vec![]),
+            updates: MockedUpdates::LiquityV2Debt(vec![]),
             liquidity_land_multiplier: 1.0,
             liquidity_land_positions: [],
             distributions: [
@@ -926,7 +926,7 @@ mod test {
                     minimum_weight: 500.0
                 }
             ],
-            updates: MockedUpdates::Debt(vec![]),
+            updates: MockedUpdates::LiquityV2Debt(vec![]),
             liquidity_land_multiplier: 1.0,
             liquidity_land_positions: [],
             distributions: [
@@ -957,7 +957,7 @@ mod test {
                     minimum_weight: 500.0
                 }
             ],
-            updates: MockedUpdates::Debt(vec![]),
+            updates: MockedUpdates::LiquityV2Debt(vec![]),
             liquidity_land_multiplier: 1.0,
             liquidity_land_positions: [],
             distributions: [
@@ -994,7 +994,7 @@ mod test {
                     minimum_weight: 500.0
                 }
             ],
-            updates: MockedUpdates::Debt(vec![
+            updates: MockedUpdates::LiquityV2Debt(vec![
                 Update {
                     timestamp: timestamp!(7),
                     event: LiquityV2MintedDebtUpdateEvent::TroveTransfer {
@@ -1039,7 +1039,7 @@ mod test {
                     minimum_weight: 500.0
                 }
             ],
-            updates: MockedUpdates::Debt(vec![]),
+            updates: MockedUpdates::LiquityV2Debt(vec![]),
             liquidity_land_multiplier: 1.5,
             liquidity_land_positions: [
                 { address: first_owner, date: timestamp!(6) }
@@ -1072,7 +1072,7 @@ mod test {
                     minimum_weight: 500.0
                 }
             ],
-            updates: MockedUpdates::Debt(vec![]),
+            updates: MockedUpdates::LiquityV2Debt(vec![]),
             liquidity_land_multiplier: 3.0,
             liquidity_land_positions: [
                 { address: second_owner, date: timestamp!(6) }

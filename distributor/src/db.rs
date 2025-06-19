@@ -76,8 +76,8 @@ impl Db {
 
         struct StoreParams {
             campaigns: StoreCampaignsParams,
-            debt_targets: StoreBaseTargetsParams,
-            stability_pool_targets: StoreBaseTargetsParams,
+            liquity_v2_debt_targets: StoreBaseTargetsParams,
+            liquity_v2_stability_pool_targets: StoreBaseTargetsParams,
             amm_pool_liquidity_targets: StoreAmmPoolLiquidityTargetsParams,
             amm_pool_net_swap_volume_targets: StoreAmmPoolNetSwapVolumeTargetsParams,
         }
@@ -92,12 +92,12 @@ impl Db {
                 interval_seconds: vec![],
                 multipliers: vec![],
             },
-            debt_targets: StoreBaseTargetsParams {
+            liquity_v2_debt_targets: StoreBaseTargetsParams {
                 chain_ids: vec![],
                 campaign_ids: vec![],
                 addresses: vec![],
             },
-            stability_pool_targets: StoreBaseTargetsParams {
+            liquity_v2_stability_pool_targets: StoreBaseTargetsParams {
                 chain_ids: vec![],
                 campaign_ids: vec![],
                 addresses: vec![],
@@ -142,16 +142,28 @@ impl Db {
             params.campaigns.multipliers.push(campaign.multiplier);
 
             match campaign.target {
-                CampaignTarget::Debt(target) => {
-                    params.debt_targets.chain_ids.push(chain_id);
-                    params.debt_targets.campaign_ids.push(campaign.id);
-                    params.debt_targets.addresses.push(target.collateral.0);
-                }
-                CampaignTarget::StabilityPool(target) => {
-                    params.stability_pool_targets.chain_ids.push(chain_id);
-                    params.stability_pool_targets.campaign_ids.push(campaign.id);
+                CampaignTarget::LiquityV2Debt(target) => {
+                    params.liquity_v2_debt_targets.chain_ids.push(chain_id);
                     params
-                        .stability_pool_targets
+                        .liquity_v2_debt_targets
+                        .campaign_ids
+                        .push(campaign.id);
+                    params
+                        .liquity_v2_debt_targets
+                        .addresses
+                        .push(target.collateral.0);
+                }
+                CampaignTarget::LiquityV2StabilityPool(target) => {
+                    params
+                        .liquity_v2_stability_pool_targets
+                        .chain_ids
+                        .push(chain_id);
+                    params
+                        .liquity_v2_stability_pool_targets
+                        .campaign_ids
+                        .push(campaign.id);
+                    params
+                        .liquity_v2_stability_pool_targets
                         .addresses
                         .push(target.collateral.0);
                 }
@@ -235,15 +247,15 @@ impl Db {
 
         transaction
             .execute(
-                "INSERT INTO debt_targets(chain_id, campaign_id, collateral_address)
+                "INSERT INTO liquity_v2_debt_targets(chain_id, campaign_id, collateral_address)
                 SELECT chain_id, id, collateral_address
                 FROM UNNEST($1::INTEGER[], $2::INTEGER[], $3::BYTEA[])
                 AS t(chain_id, id, collateral_address)
                 ON CONFLICT (chain_id, campaign_id) DO NOTHING",
                 &[
-                    &params.debt_targets.chain_ids,
-                    &params.debt_targets.campaign_ids,
-                    &params.debt_targets.addresses,
+                    &params.liquity_v2_debt_targets.chain_ids,
+                    &params.liquity_v2_debt_targets.campaign_ids,
+                    &params.liquity_v2_debt_targets.addresses,
                 ],
             )
             .await
@@ -251,15 +263,15 @@ impl Db {
 
         transaction
             .execute(
-                "INSERT INTO stability_pool_targets(chain_id, campaign_id, collateral_address)
+                "INSERT INTO liquity_v2_stability_pool_targets(chain_id, campaign_id, collateral_address)
                 SELECT chain_id, id, collateral_address
                 FROM UNNEST($1::INTEGER[], $2::INTEGER[], $3::BYTEA[])
                 AS t(chain_id, id, collateral_address)
                 ON CONFLICT (chain_id, campaign_id) DO NOTHING",
                 &[
-                    &params.stability_pool_targets.chain_ids,
-                    &params.stability_pool_targets.campaign_ids,
-                    &params.stability_pool_targets.addresses,
+                    &params.liquity_v2_stability_pool_targets.chain_ids,
+                    &params.liquity_v2_stability_pool_targets.campaign_ids,
+                    &params.liquity_v2_stability_pool_targets.addresses,
                 ],
             )
             .await
@@ -362,8 +374,8 @@ impl Db {
                     c.updated_at,
                     c.interval_seconds,
                     c.multiplier,
-                    dt.collateral_address AS debt_collateral_address,
-                    st.collateral_address AS stability_pool_collateral_address,
+                    lv2dt.collateral_address AS liquity_v2_debt_collateral_address,
+                    lv2st.collateral_address AS liquity_v2_stability_pool_collateral_address,
                     alt.pool_id AS amm_liquidity_target_pool_id,
                     alt.amm AS amm_liquidity_target_amm,
                     alt.dex AS amm_liquidity_target_dex,
@@ -374,10 +386,10 @@ impl Db {
                     ansvt.amm AS amm_net_swap_volume_target_amm,
                     ansvt.dex AS amm_net_swap_volume_target_dex
                 FROM campaigns c
-                    LEFT JOIN debt_targets dt ON c.id = dt.campaign_id
-                        AND c.chain_id = dt.chain_id
-                    LEFT JOIN stability_pool_targets st ON c.id = st.campaign_id
-                        AND c.chain_id = st.chain_id
+                    LEFT JOIN liquity_v2_debt_targets lv2dt ON c.id = lv2dt.campaign_id
+                        AND c.chain_id = lv2dt.chain_id
+                    LEFT JOIN liquity_v2_stability_pool_targets lv2st ON c.id = lv2st.campaign_id
+                        AND c.chain_id = lv2st.chain_id
                     LEFT JOIN amm_pool_liquidity_targets alt ON c.id = alt.campaign_id
                         AND c.chain_id = alt.chain_id
                     LEFT JOIN amm_pool_net_swap_volume_targets ansvt ON c.id = ansvt.campaign_id
@@ -395,15 +407,15 @@ impl Db {
             let id = row.try_get("id")?;
 
             let target = if let Some(address) =
-                row.try_get::<_, Option<FixedBytes<20>>>("debt_collateral_address")?
+                row.try_get::<_, Option<FixedBytes<20>>>("liquity_v2_debt_collateral_address")?
             {
-                CampaignTarget::Debt(LiquityCollateralTarget {
+                CampaignTarget::LiquityV2Debt(LiquityCollateralTarget {
                     collateral: Address(address),
                 })
-            } else if let Some(address) =
-                row.try_get::<_, Option<FixedBytes<20>>>("stability_pool_collateral_address")?
-            {
-                CampaignTarget::StabilityPool(LiquityCollateralTarget {
+            } else if let Some(address) = row.try_get::<_, Option<FixedBytes<20>>>(
+                "liquity_v2_stability_pool_collateral_address",
+            )? {
+                CampaignTarget::LiquityV2StabilityPool(LiquityCollateralTarget {
                     collateral: Address(address),
                 })
             } else if let Some(pool_id) =

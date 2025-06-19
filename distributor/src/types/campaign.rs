@@ -37,8 +37,8 @@ pub struct AmmPoolNetSwapVolumeTarget {
 #[serde(rename_all = "kebab-case")]
 #[serde(tag = "type")]
 pub enum CampaignTarget {
-    Debt(LiquityCollateralTarget),
-    StabilityPool(LiquityCollateralTarget),
+    LiquityV2Debt(LiquityCollateralTarget),
+    LiquityV2StabilityPool(LiquityCollateralTarget),
     AmmPoolLiquidity(AmmPoolLiquidityTarget),
     AmmPoolNetSwapVolume(AmmPoolNetSwapVolumeTarget),
 }

@@ -136,20 +136,19 @@ async fn update_campaign(
     }
 
     let processed_campaign = match campaign.target {
-        CampaignTarget::Debt(ref target) | CampaignTarget::StabilityPool(ref target) => {
-            process_base_campaign(
-                db.clone(),
-                protocols_subgraph_registry.clone(),
-                liquidity_land_boosters.clone(),
-                &campaign,
-                activation_block,
-                from,
-                to,
-                target,
-            )
-            .await
-            .with_context(|| format!("Could not process base campaign with id {}", campaign.id))?
-        }
+        CampaignTarget::LiquityV2Debt(ref target)
+        | CampaignTarget::LiquityV2StabilityPool(ref target) => process_base_campaign(
+            db.clone(),
+            protocols_subgraph_registry.clone(),
+            liquidity_land_boosters.clone(),
+            &campaign,
+            activation_block,
+            from,
+            to,
+            target,
+        )
+        .await
+        .with_context(|| format!("Could not process base campaign with id {}", campaign.id))?,
         CampaignTarget::AmmPoolLiquidity(ref target) => process_amm_pool_liquidity_campaign(
             db.clone(),
             protocols_subgraph_registry.clone(),

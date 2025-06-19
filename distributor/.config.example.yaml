@@ -1,5 +1,5 @@
 db:
-  connection_string: postgresql://user:password@localhost:5432/liquity-v2-distributor
+  connection_string: postgresql://user:password@localhost:5432/points-backend
   # ca_certificate_path: /foo/bar
 update_schedule: "*/30 * * * * *"
 resolver_url: http://foo.bar
