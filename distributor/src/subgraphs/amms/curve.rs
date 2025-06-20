@@ -12,7 +12,7 @@ use metrom_commons::{
     },
     types::{
         amm_pool_id::AmmPoolId,
-        positions::FullRangeAmmPoolLiquidityPositions,
+        positions::BaseWeightedPositions,
         updates::{FullRangeAmmPoolUpdateEvent, Update},
     },
     utils::humanize_u256,
@@ -88,7 +88,7 @@ impl FullRangeLiquidityProcessingAmmSubgraphClient for CurveSubgraphClient {
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
-    ) -> anyhow::Result<FullRangeAmmPoolLiquidityPositions> {
+    ) -> anyhow::Result<BaseWeightedPositions> {
         self.0
             .fetch_initial_campaign_positions(block_number, pool_id)
             .await
@@ -169,7 +169,7 @@ mockall::mock! {
             &self,
             block_number: i64,
             pool_id: AmmPoolId,
-        ) -> anyhow::Result<FullRangeAmmPoolLiquidityPositions>;
+        ) -> anyhow::Result<BaseWeightedPositions>;
 
         async fn fetch_pool_updates_in_range(
             &self,

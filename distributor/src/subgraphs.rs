@@ -7,6 +7,7 @@ use metrom_commons::{
 };
 
 pub mod amms;
+pub mod gmx_v1;
 pub mod liquity_v2;
 
 struct SortableUpdate<U> {

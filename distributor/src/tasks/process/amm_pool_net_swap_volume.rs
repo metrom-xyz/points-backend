@@ -10,7 +10,10 @@ use crate::{
     protocols_subgraph_registry::ProtocolsSubgraphRegistry,
     types::{
         campaign::{Campaign, ProcessedCampaign},
-        positions::{BasePosition, ConcentratedLiquidityAmmPoolPositions},
+        positions::{
+            BasePosition, ConcentratedLiquidityAmmPoolPosition, FullRangeLiquidityAmmPoolPosition,
+            Positions,
+        },
     },
 };
 
@@ -53,7 +56,7 @@ pub async fn process_amm_pool_net_swap_volume_campaign(
     for swap in swaps.into_iter() {
         distributor.distribute_points(swap.timestamp)?;
 
-        let (positions, _) = distributor.positions_with_extra_data_mut();
+        let (positions, _) = distributor.positions_with_data_mut();
 
         let volume_delta = if swap.token_in == target_token_address {
             // selling the target token here
@@ -66,16 +69,19 @@ pub async fn process_amm_pool_net_swap_volume_campaign(
         };
         let volume_delta = volume_delta * target_token_usd_price;
 
-        let position = positions.entry(swap.from.0.into()).or_insert(BasePosition {
-            id: swap.from.0.into(),
-            owner: swap.from,
-            last_accrued_at: swap.timestamp,
-            weight: 0.0,
-            minimum_weight: 0.0,
-        });
-
-        position.weight += volume_delta;
-        position.minimum_weight += volume_delta;
+        if let Some(position) = positions.base_position_by_id(&swap.from.0.into()) {
+            position.weight += volume_delta;
+            position.minimum_weight += volume_delta;
+        } else {
+            positions.insert_base_position(BasePosition {
+                id: swap.from.0.into(),
+                owner: swap.from,
+                last_accrued_at: swap.timestamp,
+                weight: volume_delta,
+                minimum_weight: volume_delta,
+                tokenized_vault_id: None,
+            });
+        }
     }
 
     let finalized_bundle = distributor.finalize(to)?;
@@ -83,9 +89,11 @@ pub async fn process_amm_pool_net_swap_volume_campaign(
     Ok(ProcessedCampaign {
         concentrated_liquidity_amm_pool: None,
         full_range_liquidity_amm_pool: None,
-        base_positions: finalized_bundle.positions.into_values().collect(),
-        concentrated_liquidity_amm_pool_positions: ConcentratedLiquidityAmmPoolPositions::default(),
-        full_range_liquidity_amm_pool_positions: vec![],
+        base_positions: finalized_bundle.positions,
+        concentrated_liquidity_amm_pool_positions:
+            Positions::<ConcentratedLiquidityAmmPoolPosition>::default(),
+        full_range_liquidity_amm_pool_positions:
+            Positions::<FullRangeLiquidityAmmPoolPosition>::default(),
         point_distributions: finalized_bundle.distributions,
         point_distribution_snapshots: finalized_bundle.distribution_snapshots,
     })
@@ -133,15 +141,16 @@ mod test {
             let from = chrono::DateTime::from_timestamp($campaign_from, 0).unwrap().naive_utc();
             let to = chrono::DateTime::from_timestamp($campaign_to, 0).unwrap().naive_utc();
 
-            let mut positions = vec![];
+            let mut positions = Positions::<BasePosition>::default();
             $(
                 let id = alloy::primitives::B256::random().0;
-                positions.push(BasePosition {
+                positions.insert_base_position(BasePosition {
                     id: id.into(),
                     owner: $position_owner,
                     last_accrued_at: chrono::DateTime::from_timestamp($campaign_from, 0).unwrap().naive_utc(),
                     weight: $position_weight,
                     minimum_weight: $position_minimum_weight,
+                    tokenized_vault_id: None
                 });
             )*
 

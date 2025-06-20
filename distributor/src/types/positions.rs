@@ -1,13 +1,23 @@
-use std::{collections::HashMap, fmt::Debug, sync::Arc};
+mod concentrated_liquidity;
+mod full_range_liquidity;
 
-use alloy::primitives::{Address, Bytes, I256, U256};
-use anyhow::Context;
+use std::{collections::HashMap, fmt::Debug};
+
+use alloy::primitives::{Address, Bytes, U256};
 use chrono::NaiveDateTime;
 use metrom_commons::constants::U256_1_000_000;
 
-use crate::utils::{concentrated_amm_pool_position_weight, full_range_amm_pool_position_weight};
+pub use concentrated_liquidity::{
+    ConcentratedLiquidityAmmPool, ConcentratedLiquidityAmmPoolPosition, TokenAddressWithDecimals,
+};
 
-pub trait BasePositionExt<E>: Debug {
+pub use full_range_liquidity::{
+    FullRangeLiquidityAmmPool, FullRangeLiquidityAmmPoolPosition, TokenAddressWithTvl,
+};
+
+pub trait Position: Debug {
+    fn weight(&self) -> f64;
+
     fn minimum_weight(&self) -> f64;
 
     fn owner(&self) -> Address;
@@ -19,24 +29,43 @@ pub trait BasePositionExt<E>: Debug {
     fn fully_reset(&mut self);
 
     fn reset_minimum_weight(&mut self);
-
-    fn is_active_based_on_extra_data(&self, extra_data: &E) -> bool;
 }
 
-pub trait BasePositionsExt<E>: Debug {
-    fn resolved(&mut self) -> anyhow::Result<Vec<&mut dyn BasePositionExt<E>>>;
+pub trait TokenizedVaultUnderlyingPosition: Position {
+    type Data;
+
+    type Delta;
+
+    fn id(&self) -> &Bytes;
+
+    fn vault_id(&self) -> Option<&Bytes>;
+
+    fn is_active(&self, data: &Self::Data) -> bool;
+
+    fn update_weight(
+        &mut self,
+        delta: Option<Self::Delta>,
+        timestamp: NaiveDateTime,
+        data: &Self::Data,
+    ) -> anyhow::Result<()>;
 }
 
 #[derive(Debug)]
+#[cfg_attr(test, derive(Clone, PartialEq))]
 pub struct BasePosition {
     pub id: Bytes,
     pub owner: Address,
     pub last_accrued_at: NaiveDateTime,
     pub weight: f64,
     pub minimum_weight: f64,
+    pub tokenized_vault_id: Option<Bytes>,
 }
 
-impl<E> BasePositionExt<E> for BasePosition {
+impl Position for BasePosition {
+    fn weight(&self) -> f64 {
+        self.minimum_weight
+    }
+
     fn minimum_weight(&self) -> f64 {
         self.minimum_weight
     }
@@ -61,175 +90,44 @@ impl<E> BasePositionExt<E> for BasePosition {
     fn reset_minimum_weight(&mut self) {
         self.minimum_weight = self.weight;
     }
-
-    fn is_active_based_on_extra_data(&self, _: &E) -> bool {
-        // no extra data condition on base positions
-        true
-    }
 }
 
-impl<E> BasePositionsExt<E> for HashMap<Bytes, BasePosition> {
-    fn resolved(&mut self) -> anyhow::Result<Vec<&mut dyn BasePositionExt<E>>> {
-        Ok(self
-            .values_mut()
-            .map(|pos| pos as &mut dyn BasePositionExt<E>)
-            .collect())
-    }
-}
+impl TokenizedVaultUnderlyingPosition for BasePosition {
+    type Data = ();
 
-#[derive(Debug)]
-pub struct TokenAddressWithDecimals {
-    pub address: Address,
-    pub decimals: i32,
-}
+    type Delta = f64;
 
-#[derive(Debug)]
-pub struct ConcentratedLiquidityAmmPool {
-    pub token0: TokenAddressWithDecimals,
-    pub token1: TokenAddressWithDecimals,
-    pub tick: i32,
-    pub sqrt_price_x96: U256,
-}
-
-#[derive(Debug)]
-pub struct TokenAddressWithTvl {
-    pub address: Address,
-    pub tvl: f64,
-}
-
-#[derive(Debug)]
-pub struct FullRangeLiquidityAmmPool {
-    pub liquidity: U256,
-    pub tokens: Vec<TokenAddressWithTvl>,
-}
-
-#[derive(Debug)]
-pub struct ConcentratedLiquidityAmmPoolPosition {
-    pub base: BasePosition,
-    pub lower_tick: i32,
-    pub upper_tick: i32,
-    pub liquidity: U256,
-    pub alm_strategy_id: Option<Bytes>,
-}
-
-impl BasePositionExt<ConcentratedLiquidityAmmPool> for ConcentratedLiquidityAmmPoolPosition {
-    fn minimum_weight(&self) -> f64 {
-        self.base.minimum_weight
+    fn id(&self) -> &Bytes {
+        &self.id
     }
 
-    fn owner(&self) -> Address {
-        self.base.owner
+    fn vault_id(&self) -> Option<&Bytes> {
+        self.tokenized_vault_id.as_ref()
     }
 
-    fn last_accrued_at(&self) -> NaiveDateTime {
-        self.base.last_accrued_at
+    fn is_active(&self, _: &Self::Data) -> bool {
+        self.minimum_weight > 0.0
     }
 
-    fn set_last_accrued_at(&mut self, value: NaiveDateTime) {
-        self.base.last_accrued_at = value;
-    }
-
-    fn fully_reset(&mut self) {
-        self.base.weight = 0.0;
-        self.base.minimum_weight = 0.0;
-    }
-
-    fn reset_minimum_weight(&mut self) {
-        self.base.minimum_weight = self.base.weight;
-    }
-
-    fn is_active_based_on_extra_data(&self, amm_pool: &ConcentratedLiquidityAmmPool) -> bool {
-        self.lower_tick <= amm_pool.tick && self.upper_tick >= amm_pool.tick
-    }
-}
-
-impl ConcentratedLiquidityAmmPoolPosition {
-    #[allow(clippy::too_many_arguments)]
-    pub fn new_without_usd_value(
-        amm_pool: &ConcentratedLiquidityAmmPool,
-        invert_tokens: bool,
-        weight_target_token: Option<Address>,
-        resolved_token_prices: Arc<HashMap<Address, f64>>,
-        id: Bytes,
-        owner: Address,
-        last_accrued_at: NaiveDateTime,
-        lower_tick: i32,
-        upper_tick: i32,
-        liquidity: U256,
-        alm_strategy_id: Option<Bytes>,
-    ) -> anyhow::Result<Self> {
-        let mut position = Self {
-            base: BasePosition {
-                id,
-                owner,
-                last_accrued_at,
-                weight: 0.0,
-                minimum_weight: 0.0,
-            },
-            lower_tick,
-            upper_tick,
-            liquidity,
-            alm_strategy_id,
-        };
-
-        let weight = concentrated_amm_pool_position_weight(
-            &position,
-            amm_pool,
-            invert_tokens,
-            weight_target_token,
-            resolved_token_prices,
-        )?;
-        position.base.weight = weight;
-        position.base.minimum_weight = weight;
-
-        Ok(position)
-    }
-
-    pub fn update(
+    fn update_weight(
         &mut self,
-        liquidity_delta: I256,
+        delta: Option<Self::Delta>,
         timestamp: NaiveDateTime,
-        amm_pool: &ConcentratedLiquidityAmmPool,
-        invert_tokens: bool,
-        weight_target_token: Option<Address>,
-        resolved_token_prices: Arc<HashMap<Address, f64>>,
+        _: &Self::Data,
     ) -> anyhow::Result<()> {
-        let previous_weight = self.base.weight;
+        let previous_weight = self.weight;
 
-        let absolute_delta: U256 = liquidity_delta
-            .abs()
-            .try_into()
-            .with_context(|| format!("Invalid liquidity delta {liquidity_delta}"))?;
-
-        if liquidity_delta.is_negative() {
-            self.liquidity = self
-                .liquidity
-                .checked_sub(absolute_delta)
-                .with_context(|| {
-                    format!(
-                        "Removed more than allowed on position owned by {} (has {}, removed {})",
-                        self.base.owner, self.liquidity, absolute_delta
-                    )
-                })?;
-        } else {
-            self.liquidity += absolute_delta;
+        if let Some(delta) = delta {
+            self.weight += delta;
         }
 
-        self.base.weight = concentrated_amm_pool_position_weight(
-            self,
-            amm_pool,
-            invert_tokens,
-            weight_target_token,
-            resolved_token_prices,
-        )?;
-
-        if previous_weight == 0.0 && self.base.weight > 0.0 {
+        if previous_weight == 0.0 && self.weight > 0.0 {
             // the position is now ready to accrue points
             // again, let's reset every counter
-            self.base.minimum_weight = self.base.weight;
-            self.base.last_accrued_at = timestamp;
-        } else if self.base.weight < self.base.minimum_weight {
-            self.base.minimum_weight = self.base.weight;
+            self.minimum_weight = self.weight;
+            self.last_accrued_at = timestamp;
+        } else if self.weight < self.minimum_weight {
+            self.minimum_weight = self.weight;
         }
 
         Ok(())
@@ -237,13 +135,44 @@ impl ConcentratedLiquidityAmmPoolPosition {
 }
 
 #[derive(Debug)]
-pub struct AlmStrategyPosition {
+#[cfg_attr(test, derive(Clone, PartialEq))]
+pub struct TokenizedVaultPosition {
     pub base: BasePosition,
-    pub liquidity: U256,
-    pub strategy_id: Bytes,
+    pub shares: U256,
+    pub vault_id: Bytes,
 }
 
-impl BasePositionExt<ConcentratedLiquidityAmmPool> for AlmStrategyPosition {
+impl TokenizedVaultPosition {
+    pub fn new(
+        owner: Address,
+        last_accrued_at: NaiveDateTime,
+        weight: Option<f64>,
+        minimum_weight: Option<f64>,
+        shares: U256,
+        vault_id: Bytes,
+    ) -> Self {
+        let owner_bytes: Bytes = owner.0.into();
+
+        Self {
+            base: BasePosition {
+                id: Bytes::from([vault_id.clone(), owner_bytes].concat()),
+                owner,
+                last_accrued_at,
+                weight: weight.unwrap_or(0.0),
+                minimum_weight: minimum_weight.unwrap_or(0.0),
+                tokenized_vault_id: None,
+            },
+            shares,
+            vault_id,
+        }
+    }
+}
+
+impl Position for TokenizedVaultPosition {
+    fn weight(&self) -> f64 {
+        self.base.weight
+    }
+
     fn minimum_weight(&self) -> f64 {
         self.base.minimum_weight
     }
@@ -268,122 +197,101 @@ impl BasePositionExt<ConcentratedLiquidityAmmPool> for AlmStrategyPosition {
     fn reset_minimum_weight(&mut self) {
         self.base.minimum_weight = self.base.weight;
     }
+}
 
-    fn is_active_based_on_extra_data(&self, _: &ConcentratedLiquidityAmmPool) -> bool {
-        // We assume ALM positions to always be active
-        true
+#[derive(Debug)]
+pub struct TokenizedVault<U: TokenizedVaultUnderlyingPosition> {
+    pub underlying_positions: HashMap<Bytes, U>,
+    pub positions: HashMap<Address, TokenizedVaultPosition>,
+}
+
+impl<U: TokenizedVaultUnderlyingPosition> Default for TokenizedVault<U> {
+    fn default() -> Self {
+        Self {
+            underlying_positions: HashMap::new(),
+            positions: HashMap::new(),
+        }
     }
 }
 
-#[derive(Debug, Default)]
-pub struct AlmStrategy {
-    underlying_positions: HashMap<Bytes, ConcentratedLiquidityAmmPoolPosition>,
-    positions: HashMap<Address, AlmStrategyPosition>,
-}
-
-impl AlmStrategy {
-    pub fn insert_underlying_position(&mut self, position: ConcentratedLiquidityAmmPoolPosition) {
+impl<U: TokenizedVaultUnderlyingPosition> TokenizedVault<U> {
+    pub fn insert_underlying_position(&mut self, position: U) {
         self.underlying_positions
-            .insert(position.base.id.clone(), position);
+            .insert(position.id().clone(), position);
     }
 
-    pub fn insert_position(
-        &mut self,
-        owner: Address,
-        last_accrued_at: NaiveDateTime,
-        weight: Option<f64>,
-        minimum_weight: Option<f64>,
-        liquidity: U256,
-        strategy_id: Bytes,
-    ) {
-        let owner_bytes: Bytes = owner.0.into();
-
-        self.positions.insert(
-            owner,
-            AlmStrategyPosition {
-                base: BasePosition {
-                    id: Bytes::from([strategy_id.clone(), owner_bytes].concat()),
-                    owner,
-                    last_accrued_at,
-                    weight: weight.unwrap_or(0.0),
-                    minimum_weight: minimum_weight.unwrap_or(0.0),
-                },
-                liquidity,
-                strategy_id,
-            },
-        );
+    pub fn insert_vault_position(&mut self, position: TokenizedVaultPosition) {
+        self.positions.insert(position.base.owner, position);
     }
 
-    pub fn underlying_position_by_id(
-        &mut self,
-        id: &Bytes,
-    ) -> Option<&mut ConcentratedLiquidityAmmPoolPosition> {
+    pub fn underlying_position_by_id(&mut self, id: &Bytes) -> Option<&mut U> {
         self.underlying_positions.get_mut(id)
     }
 
-    pub fn position_by_owner(&mut self, owner: &Address) -> Option<&mut AlmStrategyPosition> {
+    pub fn vault_position_by_owner(
+        &mut self,
+        owner: &Address,
+    ) -> Option<&mut TokenizedVaultPosition> {
         self.positions.get_mut(owner)
     }
 }
 
-#[derive(Debug, Default)]
-pub struct ConcentratedLiquidityAmmPoolPositions {
-    standalone: HashMap<Bytes, ConcentratedLiquidityAmmPoolPosition>,
-    alm_strategies: HashMap<Bytes, AlmStrategy>,
+#[derive(Debug)]
+pub struct Positions<U: TokenizedVaultUnderlyingPosition> {
+    pub standalone: HashMap<Bytes, U>,
+    pub tokenized_vaults: HashMap<Bytes, TokenizedVault<U>>,
 }
 
-impl ConcentratedLiquidityAmmPoolPositions {
-    pub fn insert_concentrated(&mut self, position: ConcentratedLiquidityAmmPoolPosition) {
-        if let Some(ref alm_strategy_id) = position.alm_strategy_id {
-            self.alm_strategies
-                .entry(alm_strategy_id.clone())
+impl<U: TokenizedVaultUnderlyingPosition> Default for Positions<U> {
+    fn default() -> Self {
+        Self {
+            standalone: HashMap::new(),
+            tokenized_vaults: HashMap::new(),
+        }
+    }
+}
+
+impl<U: TokenizedVaultUnderlyingPosition> Positions<U> {
+    pub fn insert_base_position(&mut self, position: U) {
+        if let Some(tokenized_vault_id) = position.vault_id() {
+            self.tokenized_vaults
+                .entry(tokenized_vault_id.clone())
                 .or_default()
                 .insert_underlying_position(position);
         } else {
-            self.standalone.insert(position.base.id.clone(), position);
+            self.standalone.insert(position.id().clone(), position);
         }
     }
 
-    pub fn insert_alm_strategy_position(
+    pub fn insert_tokenized_vault_position(
         &mut self,
-        owner: Address,
-        last_accrued_at: NaiveDateTime,
-        weight: Option<f64>,
-        minimum_weight: Option<f64>,
-        liquidity: U256,
-        strategy_id: Bytes,
+        position: TokenizedVaultPosition,
     ) -> anyhow::Result<()> {
-        if let Some(alm_strategy) = self.alm_strategies.get_mut(&strategy_id) {
-            alm_strategy.insert_position(
-                owner,
-                last_accrued_at,
-                weight,
-                minimum_weight,
-                liquidity,
-                strategy_id,
-            );
+        if let Some(tokenized_vault) = self.tokenized_vaults.get_mut(&position.vault_id) {
+            tokenized_vault.insert_vault_position(position);
         } else {
-            anyhow::bail!("Tried to add an ALM strategy position for a non-registered ALM strategy with id {strategy_id}");
+            anyhow::bail!("Tried to add a tokenized vault position for a non-registered tokenized vault with id {}", position.vault_id)
         }
 
         Ok(())
     }
 
-    pub fn alm_strategy_ids(&self) -> Vec<Bytes> {
-        self.alm_strategies.keys().cloned().collect()
+    pub fn is_empty(&self) -> bool {
+        self.standalone.is_empty() && self.tokenized_vaults.is_empty()
     }
 
-    pub fn concentrated_position_by_id(
-        &mut self,
-        id: &Bytes,
-    ) -> Option<&mut ConcentratedLiquidityAmmPoolPosition> {
+    pub fn tokenized_vault_ids(&self) -> Vec<Bytes> {
+        self.tokenized_vaults.keys().cloned().collect()
+    }
+
+    pub fn base_position_by_id(&mut self, id: &Bytes) -> Option<&mut U> {
         let standalone = self.standalone.get_mut(id);
         if standalone.is_some() {
             return standalone;
         }
 
-        for alm_strategy in self.alm_strategies.values_mut() {
-            let underlying = alm_strategy.underlying_position_by_id(id);
+        for tokenized_vault in self.tokenized_vaults.values_mut() {
+            let underlying = tokenized_vault.underlying_position_by_id(id);
             if underlying.is_some() {
                 return underlying;
             }
@@ -392,77 +300,82 @@ impl ConcentratedLiquidityAmmPoolPositions {
         None
     }
 
-    pub fn alm_strategy_by_id(&mut self, id: &Bytes) -> Option<&mut AlmStrategy> {
-        self.alm_strategies.get_mut(id)
+    pub fn tokenized_vault_by_id(&mut self, id: &Bytes) -> Option<&mut TokenizedVault<U>> {
+        self.tokenized_vaults.get_mut(id)
     }
 
+    pub fn finalize(self) -> (Vec<U>, Vec<TokenizedVaultPosition>) {
+        let mut base_positions: Vec<U> = self.standalone.into_values().collect();
+        let mut tokenized_vault_positions = vec![];
+
+        for tokenized_vault in self.tokenized_vaults.into_values() {
+            base_positions.extend(tokenized_vault.underlying_positions.into_values());
+            tokenized_vault_positions.extend(tokenized_vault.positions.into_values());
+        }
+
+        (base_positions, tokenized_vault_positions)
+    }
+}
+
+impl<U: TokenizedVaultUnderlyingPosition> Positions<U> {
     pub fn update_weights(
         &mut self,
         timestamp: NaiveDateTime,
-        amm_pool: &ConcentratedLiquidityAmmPool,
-        invert_tokens: bool,
-        weight_target_token: Option<Address>,
-        resolved_token_prices: Arc<HashMap<Address, f64>>,
+        data: &U::Data,
     ) -> anyhow::Result<()> {
         // update standalone positions
         for position in self.standalone.values_mut() {
-            position.update(
-                I256::ZERO,
-                timestamp,
-                amm_pool,
-                invert_tokens,
-                weight_target_token,
-                resolved_token_prices.clone(),
-            )?;
+            position.update_weight(None, timestamp, data)?;
         }
 
         // update underlying alm positions
-        for alm_strategy in self.alm_strategies.values_mut() {
-            for position in alm_strategy.underlying_positions.values_mut() {
-                position.update(
-                    I256::ZERO,
-                    timestamp,
-                    amm_pool,
-                    invert_tokens,
-                    weight_target_token,
-                    resolved_token_prices.clone(),
-                )?;
+        for tokenized_vault in self.tokenized_vaults.values_mut() {
+            for position in tokenized_vault.underlying_positions.values_mut() {
+                position.update_weight(None, timestamp, data)?;
             }
         }
 
-        self.update_alm_weights(timestamp)?;
+        self.update_tokenized_vault_weights(timestamp)?;
 
         Ok(())
     }
 
-    pub fn update_alm_weights(&mut self, timestamp: NaiveDateTime) -> anyhow::Result<()> {
-        for alm_strategy in self.alm_strategies.values_mut() {
-            let total_alm_strategy_liquidity = alm_strategy
+    pub fn update_tokenized_vault_weights(
+        &mut self,
+        timestamp: NaiveDateTime,
+    ) -> anyhow::Result<()> {
+        for tokenized_vault in self.tokenized_vaults.values_mut() {
+            let total_tokenized_vault_shares = tokenized_vault
                 .positions
                 .iter()
-                .fold(U256::ZERO, |acc, (_, position)| acc + position.liquidity);
+                .fold(U256::ZERO, |acc, (_, position)| acc + position.shares);
 
-            for alm_position in alm_strategy.positions.values_mut() {
-                let liquidity_share: f64 =
-                    (alm_position.liquidity * U256_1_000_000 / total_alm_strategy_liquidity).into();
+            for tokenized_vault_position in tokenized_vault.positions.values_mut() {
+                let liquidity_share: f64 = (tokenized_vault_position.shares * U256_1_000_000
+                    / total_tokenized_vault_shares)
+                    .into();
                 let liquidity_share = liquidity_share / 1_000_000.0;
 
-                let previous_weight = alm_position.base.weight;
+                let previous_weight = tokenized_vault_position.base.weight;
 
-                alm_position.base.weight = alm_strategy
+                tokenized_vault_position.base.weight = tokenized_vault
                     .underlying_positions
                     .values()
                     .fold(0.0, |acc, position| {
-                        acc + position.base.weight * liquidity_share
+                        acc + position.weight() * liquidity_share
                     });
 
-                if previous_weight == 0.0 && alm_position.base.weight > 0.0 {
+                if previous_weight == 0.0 && tokenized_vault_position.base.weight > 0.0 {
                     // the position is now ready to accrue points
                     // again, let's reset every counter
-                    alm_position.base.minimum_weight = alm_position.base.weight;
-                    alm_position.base.last_accrued_at = timestamp;
-                } else if alm_position.base.weight < alm_position.base.minimum_weight {
-                    alm_position.base.minimum_weight = alm_position.base.weight;
+                    tokenized_vault_position.base.minimum_weight =
+                        tokenized_vault_position.base.weight;
+                    tokenized_vault_position.base.last_accrued_at = timestamp;
+                } else if tokenized_vault_position.base.weight
+                    < tokenized_vault_position.base.minimum_weight
+                {
+                    tokenized_vault_position.base.minimum_weight =
+                        tokenized_vault_position.base.weight;
                 }
             }
         }
@@ -470,122 +383,34 @@ impl ConcentratedLiquidityAmmPoolPositions {
         Ok(())
     }
 
-    pub fn finalize(
-        self,
-    ) -> (
-        Vec<ConcentratedLiquidityAmmPoolPosition>,
-        Vec<AlmStrategyPosition>,
-    ) {
-        let mut concentrated_positions: Vec<ConcentratedLiquidityAmmPoolPosition> =
-            self.standalone.into_values().collect();
-        let mut alm_strategy_positions = vec![];
-
-        for alm_strategy in self.alm_strategies.into_values() {
-            concentrated_positions.extend(alm_strategy.underlying_positions.into_values());
-            alm_strategy_positions.extend(alm_strategy.positions.into_values());
-        }
-
-        (concentrated_positions, alm_strategy_positions)
-    }
-}
-
-impl BasePositionsExt<ConcentratedLiquidityAmmPool> for ConcentratedLiquidityAmmPoolPositions {
-    fn resolved(
+    pub fn resolved_active(
         &mut self,
-    ) -> anyhow::Result<Vec<&mut dyn BasePositionExt<ConcentratedLiquidityAmmPool>>> {
-        let mut resolved_positions: Vec<&mut dyn BasePositionExt<ConcentratedLiquidityAmmPool>> =
-            self.standalone
-                .values_mut()
-                .map(|pos| pos as &mut dyn BasePositionExt<ConcentratedLiquidityAmmPool>)
-                .collect();
+        timestamp: NaiveDateTime,
+        data: &U::Data,
+    ) -> anyhow::Result<Vec<&mut dyn Position>> {
+        self.update_weights(timestamp, &data);
 
-        for alm_strategy in self.alm_strategies.values_mut() {
-            for alm_position in alm_strategy.positions.values_mut() {
-                resolved_positions
-                    .push(alm_position as &mut dyn BasePositionExt<ConcentratedLiquidityAmmPool>);
+        let mut resolved_positions: Vec<&mut dyn Position> = self
+            .standalone
+            .values_mut()
+            .filter(|pos| pos.is_active(&data))
+            .map(|pos| pos as &mut dyn Position)
+            .collect();
+
+        for tokenized_vault in self.tokenized_vaults.values_mut() {
+            if !tokenized_vault
+                .underlying_positions
+                .values()
+                .any(|pos| pos.is_active(data))
+            {
+                continue;
+            }
+
+            for tokenized_vault_position in tokenized_vault.positions.values_mut() {
+                resolved_positions.push(&mut tokenized_vault_position.base as &mut dyn Position);
             }
         }
 
         Ok(resolved_positions)
-    }
-}
-
-#[derive(Debug)]
-pub struct FullRangeLiquidityAmmPoolPosition {
-    pub base: BasePosition,
-    pub liquidity: U256,
-}
-
-impl FullRangeLiquidityAmmPoolPosition {
-    pub fn new_without_usd_value(
-        amm_pool: &FullRangeLiquidityAmmPool,
-        resolved_token_prices: Arc<HashMap<Address, f64>>,
-        weight_target_token: Option<Address>,
-        owner: Address,
-        last_accrued_at: NaiveDateTime,
-        liquidity: U256,
-    ) -> anyhow::Result<Self> {
-        let mut position = Self {
-            base: BasePosition {
-                id: owner.0.into(),
-                owner,
-                last_accrued_at,
-                weight: 0.0,
-                minimum_weight: 0.0,
-            },
-            liquidity,
-        };
-
-        let weight = full_range_amm_pool_position_weight(
-            &position,
-            amm_pool,
-            weight_target_token,
-            resolved_token_prices,
-        )?;
-        position.base.weight = weight;
-        position.base.minimum_weight = weight;
-
-        Ok(position)
-    }
-}
-
-impl<E> BasePositionExt<E> for FullRangeLiquidityAmmPoolPosition {
-    fn minimum_weight(&self) -> f64 {
-        self.base.minimum_weight
-    }
-
-    fn owner(&self) -> Address {
-        self.base.owner
-    }
-
-    fn last_accrued_at(&self) -> NaiveDateTime {
-        self.base.last_accrued_at
-    }
-
-    fn set_last_accrued_at(&mut self, value: NaiveDateTime) {
-        self.base.last_accrued_at = value;
-    }
-
-    fn fully_reset(&mut self) {
-        self.base.weight = 0.0;
-        self.base.minimum_weight = 0.0;
-    }
-
-    fn reset_minimum_weight(&mut self) {
-        self.base.minimum_weight = self.base.weight;
-    }
-
-    fn is_active_based_on_extra_data(&self, _: &E) -> bool {
-        // no extra data condition on full range positions
-        true
-    }
-}
-
-impl<E> BasePositionsExt<E> for HashMap<Bytes, FullRangeLiquidityAmmPoolPosition> {
-    fn resolved(&mut self) -> anyhow::Result<Vec<&mut dyn BasePositionExt<E>>> {
-        Ok(self
-            .values_mut()
-            .map(|pos| pos as &mut dyn BasePositionExt<E>)
-            .collect())
     }
 }

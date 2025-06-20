@@ -6,12 +6,15 @@ use metrom_commons::types::amm_pool_id::AmmPoolId;
 
 use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
-    subgraphs::amms::{
-        croc::CrocSubgraphClient, curve::CurveSubgraphClient,
-        curve_swaps::CurveSwapsSubgraphClient, nuri::NuriSubgraphClient,
-        uniswap_v3::UniswapV3SubgraphClient, velodrome::VelodromeSubgraphClient,
-        ConcentratedLiquidityAmmSubgraphClientExt, FullRangeLiquidityAmmSubgraphClientExt,
-        MixedLiquidityAmmSubgraphClientExt, SwapsAmmSubgraphClient,
+    subgraphs::{
+        amms::{
+            croc::CrocSubgraphClient, curve::CurveSubgraphClient,
+            curve_swaps::CurveSwapsSubgraphClient, nuri::NuriSubgraphClient,
+            uniswap_v3::UniswapV3SubgraphClient, velodrome::VelodromeSubgraphClient,
+            ConcentratedLiquidityAmmSubgraphClientExt, FullRangeLiquidityAmmSubgraphClientExt,
+            MixedLiquidityAmmSubgraphClientExt, SwapsAmmSubgraphClient,
+        },
+        gmx_v1::GmxV1SubgraphClient,
     },
     types::config::LiquidityLandConfig,
 };
@@ -27,6 +30,7 @@ pub struct ProtocolsSubgraphRegistry {
     mixed_liquidity_amms: HashMap<String, Box<dyn MixedLiquidityAmmSubgraphClientExt>>,
     swap_amms: HashMap<i32, HashMap<AmmPoolId, Box<dyn SwapsAmmSubgraphClient>>>,
     pub liquity_v2s: HashMap<String, LiquityV2SubgraphClient>,
+    gmx_v1s: HashMap<String, GmxV1SubgraphClient>,
 }
 
 impl ProtocolsSubgraphRegistry {
@@ -64,6 +68,10 @@ impl ProtocolsSubgraphRegistry {
                     dex.clone(),
                     Box::new(VelodromeSubgraphClient::new(dex, url.clone())?),
                 );
+            }
+            SupportedAmm::GmxV1 => {
+                self.gmx_v1s
+                    .insert(dex.clone(), GmxV1SubgraphClient::new(dex, url.clone())?);
             }
         };
 
@@ -162,6 +170,13 @@ impl ProtocolsSubgraphRegistry {
         self.liquity_v2s
             .get(brand)
             .with_context(|| format!("No Liquity v2 brand {brand} in the registry"))
+    }
+
+    pub fn try_get_gmx_v1(&self, dex: &String) -> anyhow::Result<&GmxV1SubgraphClient> {
+        Ok(self
+            .gmx_v1s
+            .get(dex)
+            .with_context(|| format!("No mixed liquidity dex {dex} in the registry"))?)
     }
 
     // tests-related functions

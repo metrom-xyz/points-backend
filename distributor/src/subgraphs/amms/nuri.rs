@@ -14,7 +14,7 @@ use metrom_commons::{
     },
     types::{
         amm_pool_id::AmmPoolId,
-        positions::{ConcentratedAmmPoolLiquidityPositions, FullRangeAmmPoolLiquidityPositions},
+        positions::{ConcentratedAmmPoolLiquidityPositions, BaseWeightedPositions},
         updates::{ConcentratedAmmPoolUpdateEvent, FullRangeAmmPoolUpdateEvent, Update},
     },
     utils::humanize_u256,
@@ -283,7 +283,7 @@ impl FullRangeLiquidityProcessingAmmSubgraphClient for NuriSubgraphClient {
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
-    ) -> anyhow::Result<FullRangeAmmPoolLiquidityPositions> {
+    ) -> anyhow::Result<BaseWeightedPositions> {
         <CommonsNuriSubgraphClient as FullRangeLiquidityProcessingAmmSubgraphClient>::fetch_initial_campaign_positions(
             &self.0,
             block_number,

@@ -9,11 +9,14 @@ use metrom_commons::{
 };
 
 use crate::{
-    distributor::{BasePositionsDistributor, Booster},
+    distributor::{Booster, Distributor},
     protocols_subgraph_registry::ProtocolsSubgraphRegistry,
     types::{
         campaign::{Campaign, CampaignTarget, LiquityCollateralTarget, ProcessedCampaign},
-        positions::{BasePosition, ConcentratedLiquidityAmmPoolPositions},
+        positions::{
+            BasePosition, ConcentratedLiquidityAmmPoolPosition, FullRangeLiquidityAmmPoolPosition,
+            Positions, TokenizedVaultPosition,
+        },
     },
 };
 
@@ -56,18 +59,39 @@ pub async fn process_base_campaign(
                 })?
         };
 
-        let mut out = vec![];
-        for position in positions.as_ref_vec() {
-            let weight = humanize_u256(position.debt, 18)?;
+        let (standalone_positions, tokenized_vault_positions) = positions.finalize();
 
-            out.push(BasePosition {
+        let mut out = Positions::<BasePosition>::default();
+
+        for position in standalone_positions.into_iter() {
+            let weight = humanize_u256(position.weight, 18)?;
+
+            out.insert_base_position(BasePosition {
                 id: position.id.clone(),
                 owner: position.owner,
                 last_accrued_at: campaign.from,
                 weight,
                 minimum_weight: weight,
+                tokenized_vault_id: position.tokenized_vault_id,
             });
         }
+
+        for position in tokenized_vault_positions.into_iter() {
+            out.insert_tokenized_vault_position(TokenizedVaultPosition {
+                base: BasePosition {
+                    id: position.owner.0.into(),
+                    owner: position.owner,
+                    last_accrued_at: campaign.from,
+                    weight: 0.0,
+                    minimum_weight: 0.0,
+                    tokenized_vault_id: None,
+                },
+                shares: position.shares,
+                vault_id: position.vault_id,
+            })?;
+        }
+
+        out.update_tokenized_vault_weights(campaign.from)?;
 
         out
     } else {
@@ -81,7 +105,7 @@ pub async fn process_base_campaign(
             })?
     };
 
-    let mut distributor = BasePositionsDistributor::from_base_positions(
+    let mut distributor = Distributor::<'_, BasePosition>::from_base_positions(
         campaign,
         positions,
         liquidity_land_boosters.get(&campaign.brand),
@@ -115,9 +139,11 @@ pub async fn process_base_campaign(
     Ok(ProcessedCampaign {
         concentrated_liquidity_amm_pool: None,
         full_range_liquidity_amm_pool: None,
-        base_positions: finalized_bundle.positions.into_values().collect(),
-        concentrated_liquidity_amm_pool_positions: ConcentratedLiquidityAmmPoolPositions::default(),
-        full_range_liquidity_amm_pool_positions: vec![],
+        base_positions: finalized_bundle.positions,
+        concentrated_liquidity_amm_pool_positions:
+            Positions::<ConcentratedLiquidityAmmPoolPosition>::default(),
+        full_range_liquidity_amm_pool_positions:
+            Positions::<FullRangeLiquidityAmmPoolPosition>::default(),
         point_distributions: finalized_bundle.distributions,
         point_distribution_snapshots: finalized_bundle.distribution_snapshots,
     })
@@ -128,7 +154,7 @@ async fn fetch_and_process_debt_updates(
     from: NaiveDateTime,
     to: NaiveDateTime,
     collateral: Address,
-    distributor: &mut BasePositionsDistributor<'_>,
+    distributor: &mut Distributor<'_, BasePosition>,
 ) -> anyhow::Result<()> {
     let updates = liquity_v2_subgraph_client
         .fetch_minted_debt_updates_in_range(from, to, collateral)
@@ -138,7 +164,7 @@ async fn fetch_and_process_debt_updates(
     for update in updates.into_iter() {
         distributor.distribute_points(update.timestamp)?;
 
-        let (positions, _) = distributor.positions_with_extra_data_mut();
+        let (positions, _) = distributor.positions_with_data_mut();
 
         match update.event {
             LiquityV2MintedDebtUpdateEvent::DebtChange {
@@ -149,7 +175,7 @@ async fn fetch_and_process_debt_updates(
                 let delta = humanize_i256(delta, 18)
                     .context("Could not humanize debt update event's delta")?;
 
-                match positions.get_mut(&position_id) {
+                match positions.base_position_by_id(&position_id) {
                     Some(position) => {
                         let previous_weight = position.weight;
 
@@ -170,21 +196,19 @@ async fn fetch_and_process_debt_updates(
                             anyhow::bail!("Negative debt position created");
                         }
 
-                        positions.insert(
-                            position_id.clone(),
-                            BasePosition {
-                                id: position_id,
-                                owner,
-                                last_accrued_at: update.timestamp,
-                                weight: delta,
-                                minimum_weight: delta,
-                            },
-                        );
+                        positions.insert_base_position(BasePosition {
+                            id: position_id,
+                            owner,
+                            last_accrued_at: update.timestamp,
+                            weight: delta,
+                            minimum_weight: delta,
+                            tokenized_vault_id: None,
+                        });
                     }
                 };
             }
             LiquityV2MintedDebtUpdateEvent::TroveTransfer { position_id, to } => {
-                if let Some(position) = positions.get_mut(&position_id) {
+                if let Some(position) = positions.base_position_by_id(&position_id) {
                     position.owner = to;
                 }
             }
@@ -199,7 +223,7 @@ async fn fetch_and_process_stability_pool_updates(
     from: NaiveDateTime,
     to: NaiveDateTime,
     collateral: Address,
-    distributor: &mut BasePositionsDistributor<'_>,
+    distributor: &mut Distributor<'_, BasePosition>,
 ) -> anyhow::Result<()> {
     let updates = liquity_v2_subgraph_client
         .fetch_stability_pool_updates_in_range(from, to, collateral)
@@ -212,9 +236,9 @@ async fn fetch_and_process_stability_pool_updates(
         let delta = humanize_i256(update.event.delta, 18)
             .context("Could not humanize debt update event's delta")?;
 
-        let (positions, _) = distributor.positions_with_extra_data_mut();
+        let (positions, _) = distributor.positions_with_data_mut();
 
-        match positions.get_mut(&update.event.position_id) {
+        match positions.base_position_by_id(&update.event.position_id) {
             Some(position) => {
                 let previous_weight = position.weight;
 
@@ -235,16 +259,14 @@ async fn fetch_and_process_stability_pool_updates(
                     anyhow::bail!("Negative debt position created");
                 }
 
-                positions.insert(
-                    update.event.position_id.clone(),
-                    BasePosition {
-                        id: update.event.position_id,
-                        owner: update.event.owner,
-                        last_accrued_at: update.timestamp,
-                        weight: delta,
-                        minimum_weight: delta,
-                    },
-                );
+                positions.insert_base_position(BasePosition {
+                    id: update.event.position_id,
+                    owner: update.event.owner,
+                    last_accrued_at: update.timestamp,
+                    weight: delta,
+                    minimum_weight: delta,
+                    tokenized_vault_id: None,
+                });
             }
         };
     }
@@ -301,14 +323,15 @@ mod test {
             let to = chrono::DateTime::from_timestamp($campaign_to, 0).unwrap().naive_utc();
 
             #[allow(unused_mut)]
-            let mut positions = vec![];
+            let mut positions = Positions::<BasePosition>::default();
             $(
-                positions.push(BasePosition {
+                positions.insert_base_position(BasePosition {
                     id: $position_id,
                     owner: $position_owner,
                     last_accrued_at: chrono::DateTime::from_timestamp($campaign_from, 0).unwrap().naive_utc(),
                     weight: $position_weight,
-                    minimum_weight: $position_minimum_weight
+                    minimum_weight: $position_minimum_weight,
+                    tokenized_vault_id: None,
                 });
             )*
 
