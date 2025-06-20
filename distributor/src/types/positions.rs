@@ -220,8 +220,32 @@ impl<U: TokenizedVaultUnderlyingPosition> TokenizedVault<U> {
             .insert(position.id().clone(), position);
     }
 
-    pub fn insert_vault_position(&mut self, position: TokenizedVaultPosition) {
-        self.positions.insert(position.base.owner, position);
+    pub fn insert_vault_position(
+        &mut self,
+        owner: Address,
+        last_accrued_at: NaiveDateTime,
+        weight: Option<f64>,
+        minimum_weight: Option<f64>,
+        shares: U256,
+        vault_id: Bytes,
+    ) {
+        let owner_bytes: Bytes = owner.0.into();
+
+        self.positions.insert(
+            owner,
+            TokenizedVaultPosition {
+                base: BasePosition {
+                    id: Bytes::from([vault_id.clone(), owner_bytes].concat()),
+                    owner,
+                    last_accrued_at,
+                    weight: weight.unwrap_or(0.0),
+                    minimum_weight: minimum_weight.unwrap_or(0.0),
+                    tokenized_vault_id: None,
+                },
+                shares,
+                vault_id,
+            },
+        );
     }
 
     pub fn underlying_position_by_id(&mut self, id: &Bytes) -> Option<&mut U> {
@@ -265,12 +289,24 @@ impl<U: TokenizedVaultUnderlyingPosition> Positions<U> {
 
     pub fn insert_tokenized_vault_position(
         &mut self,
-        position: TokenizedVaultPosition,
+        owner: Address,
+        last_accrued_at: NaiveDateTime,
+        weight: Option<f64>,
+        minimum_weight: Option<f64>,
+        shares: U256,
+        vault_id: Bytes,
     ) -> anyhow::Result<()> {
-        if let Some(tokenized_vault) = self.tokenized_vaults.get_mut(&position.vault_id) {
-            tokenized_vault.insert_vault_position(position);
+        if let Some(tokenized_vault) = self.tokenized_vaults.get_mut(&vault_id) {
+            tokenized_vault.insert_vault_position(
+                owner,
+                last_accrued_at,
+                weight,
+                minimum_weight,
+                shares,
+                vault_id,
+            );
         } else {
-            anyhow::bail!("Tried to add a tokenized vault position for a non-registered tokenized vault with id {}", position.vault_id)
+            anyhow::bail!("Tried to add a tokenized vault position for a non-registered tokenized vault with id {}", vault_id)
         }
 
         Ok(())
@@ -388,7 +424,7 @@ impl<U: TokenizedVaultUnderlyingPosition> Positions<U> {
         timestamp: NaiveDateTime,
         data: &U::Data,
     ) -> anyhow::Result<Vec<&mut dyn Position>> {
-        self.update_weights(timestamp, &data);
+        self.update_weights(timestamp, &data)?;
 
         let mut resolved_positions: Vec<&mut dyn Position> = self
             .standalone

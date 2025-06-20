@@ -15,7 +15,7 @@ use crate::{
         campaign::{Campaign, ProcessedCampaign},
         positions::{
             BasePosition, ConcentratedLiquidityAmmPoolPosition, FullRangeLiquidityAmmPoolPosition,
-            Positions, TokenizedVaultPosition, TokenizedVaultUnderlyingPosition,
+            Positions, TokenizedVaultUnderlyingPosition,
         },
     },
     utils::ConcentratedAmmPoolPositionWeightData,
@@ -91,14 +91,14 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
             }
 
             for (_, position) in tokenized_vault.positions.into_iter() {
-                positions.insert_tokenized_vault_position(TokenizedVaultPosition::new(
+                positions.insert_tokenized_vault_position(
                     position.owner,
                     campaign.from,
                     None,
                     None,
                     position.shares,
                     position.vault_id,
-                ))?;
+                )?;
             }
         }
 
@@ -231,14 +231,14 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
                             format!("Negative delta for new ALM position for owner {}", owner)
                         })?;
 
-                        positions.insert_tokenized_vault_position(TokenizedVaultPosition::new(
+                        positions.insert_tokenized_vault_position(
                             owner,
                             update.timestamp,
                             None,
                             None,
                             resolved_delta,
                             vault_id,
-                        ))?;
+                        )?;
                     }
                 }
             }
@@ -258,14 +258,14 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
                     if let Some(position) = tokenized_vault.vault_position_by_owner(&to) {
                         position.shares += amount;
                     } else {
-                        positions.insert_tokenized_vault_position(TokenizedVaultPosition::new(
+                        positions.insert_tokenized_vault_position(
                             to,
                             update.timestamp,
                             None,
                             None,
                             amount,
                             vault_id,
-                        ))?;
+                        )?;
                     }
                 }
             }

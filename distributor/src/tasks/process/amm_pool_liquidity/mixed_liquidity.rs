@@ -14,7 +14,6 @@ use crate::{
         campaign::{Campaign, ProcessedCampaign},
         positions::{
             ConcentratedLiquidityAmmPoolPosition, FullRangeLiquidityAmmPoolPosition, Positions,
-            TokenizedVaultPosition,
         },
     },
     utils::{ConcentratedAmmPoolPositionWeightData, FullRangeAmmPoolPositionWeightData},
@@ -104,14 +103,14 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
                     }
 
                     for (_, position) in tokenized_vault.positions {
-                        positions.insert_tokenized_vault_position(TokenizedVaultPosition::new(
+                        positions.insert_tokenized_vault_position(
                             position.owner,
                             campaign.from,
                             None,
                             None,
                             position.shares,
                             position.vault_id,
-                        ))?;
+                        )?;
                     }
                 }
 
@@ -158,14 +157,14 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
                     }
 
                     for (_, position) in tokenized_vault.positions {
-                        positions.insert_tokenized_vault_position(TokenizedVaultPosition::new(
+                        positions.insert_tokenized_vault_position(
                             position.owner,
                             campaign.from,
                             None,
                             None,
                             position.shares,
                             position.vault_id,
-                        ))?;
+                        )?;
                     }
                 }
 

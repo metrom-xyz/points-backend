@@ -539,14 +539,14 @@ impl Db {
         for row in rows.into_iter() {
             let tokenized_vault_id: Vec<u8> = row.try_get("vault_id")?;
 
-            positions.insert_tokenized_vault_position(TokenizedVaultPosition::new(
+            positions.insert_tokenized_vault_position(
                 Address(row.try_get("owner")?),
                 row.try_get("last_accrued_at")?,
                 Some(row.try_get("weight")?),
                 Some(row.try_get("minimum_weight")?),
                 row.try_get("shares")?,
                 Bytes::from(tokenized_vault_id),
-            ))?;
+            )?;
         }
 
         Ok(positions)
@@ -680,14 +680,14 @@ impl Db {
         for row in rows.into_iter() {
             let tokenized_vault_id: Vec<u8> = row.try_get("strategy_id")?;
 
-            positions.insert_tokenized_vault_position(TokenizedVaultPosition::new(
+            positions.insert_tokenized_vault_position(
                 Address(row.try_get("owner")?),
                 row.try_get("last_accrued_at")?,
                 Some(row.try_get("weight")?),
                 Some(row.try_get("minimum_weight")?),
                 row.try_get("liquidity")?,
                 Bytes::from(tokenized_vault_id),
-            ))?;
+            )?;
         }
 
         Ok(Some((amm_pool, positions)))

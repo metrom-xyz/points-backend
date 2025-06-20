@@ -15,7 +15,7 @@ use crate::{
         campaign::{Campaign, ProcessedCampaign},
         positions::{
             BasePosition, ConcentratedLiquidityAmmPoolPosition, FullRangeLiquidityAmmPoolPosition,
-            Positions, TokenizedVaultPosition, TokenizedVaultUnderlyingPosition,
+            Positions, TokenizedVaultUnderlyingPosition,
         },
     },
 };
@@ -74,14 +74,14 @@ pub async fn process_gmx_v1_amm_pool_liquidity_campaign(
             }
 
             for (_, position) in tokenized_vault.positions.into_iter() {
-                positions.insert_tokenized_vault_position(TokenizedVaultPosition::new(
+                positions.insert_tokenized_vault_position(
                     position.owner,
                     campaign.from,
                     None,
                     None,
                     position.shares,
                     position.vault_id,
-                ))?;
+                )?;
             }
         }
 
@@ -188,14 +188,14 @@ pub async fn process_gmx_v1_amm_pool_liquidity_campaign(
                             format!("Negative delta for new ALM position for owner {}", owner)
                         })?;
 
-                        tokenized_vault.insert_vault_position(TokenizedVaultPosition::new(
+                        tokenized_vault.insert_vault_position(
                             owner,
                             campaign.from,
                             None,
                             None,
                             resolved_delta,
                             vault_id,
-                        ));
+                        );
                     }
                 }
             }
@@ -215,14 +215,14 @@ pub async fn process_gmx_v1_amm_pool_liquidity_campaign(
                     if let Some(position) = tokenized_vault.vault_position_by_owner(&to) {
                         position.shares += amount;
                     } else {
-                        tokenized_vault.insert_vault_position(TokenizedVaultPosition::new(
+                        tokenized_vault.insert_vault_position(
                             owner,
                             campaign.from,
                             None,
                             None,
                             amount,
                             vault_id,
-                        ));
+                        );
                     }
                 }
             }

@@ -118,7 +118,7 @@ mod test {
         campaign::{AmmPoolLiquidityTarget, CampaignTarget},
         positions::{
             BasePosition, ConcentratedLiquidityAmmPool, ConcentratedLiquidityAmmPoolPosition,
-            Positions, TokenAddressWithDecimals, TokenizedVaultPosition,
+            Positions, TokenAddressWithDecimals,
         },
     };
 
@@ -191,14 +191,12 @@ mod test {
             )*
             $(
                 positions.insert_tokenized_vault_position(
-                    TokenizedVaultPosition::new(
-                        $tokenized_vault_position_owner,
-                        from,
-                        None,
-                        None,
-                        $tokenized_vault_position_liquidity,
-                        $tokenized_vault_position_tokenized_vault_id
-                    )
+                    $tokenized_vault_position_owner,
+                    from,
+                    None,
+                    None,
+                    $tokenized_vault_position_liquidity,
+                    $tokenized_vault_position_tokenized_vault_id
                 ).unwrap();
             )*
 
@@ -412,146 +410,146 @@ mod test {
 
         let tokenized_vault_id = Bytes::from_static(&[1]);
 
-        // test_concentrated_liquidity_scenario!({
-        //     campaign: {
-        //         from: 0,
-        //         to: 7,
-        //         interval_seconds: 5,
-        //         multiplier: 1.0
-        //     },
-        //     amm_pool: {
-        //         token0: {
-        //             address: t0_address,
-        //             decimals: 18
-        //         },
-        //         token1: {
-        //             address: t1_address,
-        //             decimals: 18
-        //         },
-        //         tick: 0,
-        //         sqrt_price_x96: "79228162514264337593543950336".parse().unwrap()
-        //     },
-        //     positions: [
-        //         {
-        //             owner: first_owner,
-        //             weight: 1000.0,
-        //             minimum_weight: 1000.0,
-        //             lower_tick: -10,
-        //             upper_tick: 10,
-        //             liquidity: "10000000".parse().unwrap(),
-        //             tokenized_vault_id: None
-        //         },
-        //         {
-        //             owner: second_owner,
-        //             weight: 500.0,
-        //             minimum_weight: 500.0,
-        //             lower_tick: -10,
-        //             upper_tick: 10,
-        //             liquidity: "10000000".parse().unwrap(),
-        //             tokenized_vault_id: None
-        //         }
-        //     ],
-        //     tokenized_vault_positions: [],
-        //     updates: [],
-        //     distributions: [
-        //         { account: first_owner, amount: 1000.0 },
-        //         { account: second_owner, amount: 500.0 }
-        //     ]
-        // });
+        test_concentrated_liquidity_scenario!({
+            campaign: {
+                from: 0,
+                to: 7,
+                interval_seconds: 5,
+                multiplier: 1.0
+            },
+            amm_pool: {
+                token0: {
+                    address: t0_address,
+                    decimals: 18
+                },
+                token1: {
+                    address: t1_address,
+                    decimals: 18
+                },
+                tick: 0,
+                sqrt_price_x96: "79228162514264337593543950336".parse().unwrap()
+            },
+            positions: [
+                {
+                    owner: first_owner,
+                    weight: 1000.0,
+                    minimum_weight: 1000.0,
+                    lower_tick: -10,
+                    upper_tick: 10,
+                    liquidity: "10000000".parse().unwrap(),
+                    tokenized_vault_id: None
+                },
+                {
+                    owner: second_owner,
+                    weight: 500.0,
+                    minimum_weight: 500.0,
+                    lower_tick: -10,
+                    upper_tick: 10,
+                    liquidity: "10000000".parse().unwrap(),
+                    tokenized_vault_id: None
+                }
+            ],
+            tokenized_vault_positions: [],
+            updates: [],
+            distributions: [
+                { account: first_owner, amount: 1000.0 },
+                { account: second_owner, amount: 500.0 }
+            ]
+        });
 
-        // test_concentrated_liquidity_scenario!({
-        //     campaign: {
-        //         from: 0,
-        //         to: 10,
-        //         interval_seconds: 5,
-        //         multiplier: 1.0
-        //     },
-        //     amm_pool: {
-        //         token0: {
-        //             address: t0_address,
-        //             decimals: 18
-        //         },
-        //         token1: {
-        //             address: t1_address,
-        //             decimals: 18
-        //         },
-        //         tick: 0,
-        //         sqrt_price_x96: "79228162514264337593543950336".parse().unwrap()
-        //     },
-        //     positions: [
-        //         {
-        //             owner: first_owner,
-        //             weight: 1000.0,
-        //             minimum_weight: 1000.0,
-        //             lower_tick: -10,
-        //             upper_tick: 10,
-        //             liquidity: U256::ZERO,
-        //             tokenized_vault_id: None
-        //         },
-        //         {
-        //             owner: second_owner,
-        //             weight: 500.0,
-        //             minimum_weight: 500.0,
-        //             lower_tick: -10,
-        //             upper_tick: 10,
-        //             liquidity: U256::ZERO,
-        //             tokenized_vault_id: None
-        //         }
-        //     ],
-        //     tokenized_vault_positions: [],
-        //     updates: [],
-        //     distributions: [
-        //         { account: first_owner, amount: 2000.0 },
-        //         { account: second_owner, amount: 1000.0 }
-        //     ]
-        // });
+        test_concentrated_liquidity_scenario!({
+            campaign: {
+                from: 0,
+                to: 10,
+                interval_seconds: 5,
+                multiplier: 1.0
+            },
+            amm_pool: {
+                token0: {
+                    address: t0_address,
+                    decimals: 18
+                },
+                token1: {
+                    address: t1_address,
+                    decimals: 18
+                },
+                tick: 0,
+                sqrt_price_x96: "79228162514264337593543950336".parse().unwrap()
+            },
+            positions: [
+                {
+                    owner: first_owner,
+                    weight: 1000.0,
+                    minimum_weight: 1000.0,
+                    lower_tick: -10,
+                    upper_tick: 10,
+                    liquidity: U256::ZERO,
+                    tokenized_vault_id: None
+                },
+                {
+                    owner: second_owner,
+                    weight: 500.0,
+                    minimum_weight: 500.0,
+                    lower_tick: -10,
+                    upper_tick: 10,
+                    liquidity: U256::ZERO,
+                    tokenized_vault_id: None
+                }
+            ],
+            tokenized_vault_positions: [],
+            updates: [],
+            distributions: [
+                { account: first_owner, amount: 2000.0 },
+                { account: second_owner, amount: 1000.0 }
+            ]
+        });
 
-        // test_concentrated_liquidity_scenario!({
-        //     campaign: {
-        //         from: 0,
-        //         to: 20,
-        //         interval_seconds: 5,
-        //         multiplier: 1.0
-        //     },
-        //     amm_pool: {
-        //         token0: {
-        //             address: t0_address,
-        //             decimals: 18
-        //         },
-        //         token1: {
-        //             address: t1_address,
-        //             decimals: 18
-        //         },
-        //         tick: 0,
-        //         sqrt_price_x96: "79228162514264337593543950336".parse().unwrap()
-        //     },
-        //     positions: [
-        //         {
-        //             owner: first_owner,
-        //             weight: 1000.0,
-        //             minimum_weight: 1000.0,
-        //             lower_tick: -10,
-        //             upper_tick: 10,
-        //             liquidity: U256::ZERO,
-        //             tokenized_vault_id: None
-        //         },
-        //         {
-        //             owner: second_owner,
-        //             weight: 500.0,
-        //             minimum_weight: 500.0,
-        //             lower_tick: -10,
-        //             upper_tick: 10,
-        //             liquidity: U256::ZERO,
-        //             tokenized_vault_id: None
-        //         }
-        //     ],
-        //     tokenized_vault_positions: [],
-        //     updates: [],
-        //     distributions: [
-        //         { account: first_owner, amount: 4000.0 },
-        //         { account: second_owner, amount: 2000.0 }
-        //     ]
-        // });
+        test_concentrated_liquidity_scenario!({
+            campaign: {
+                from: 0,
+                to: 20,
+                interval_seconds: 5,
+                multiplier: 1.0
+            },
+            amm_pool: {
+                token0: {
+                    address: t0_address,
+                    decimals: 18
+                },
+                token1: {
+                    address: t1_address,
+                    decimals: 18
+                },
+                tick: 0,
+                sqrt_price_x96: "79228162514264337593543950336".parse().unwrap()
+            },
+            positions: [
+                {
+                    owner: first_owner,
+                    weight: 1000.0,
+                    minimum_weight: 1000.0,
+                    lower_tick: -10,
+                    upper_tick: 10,
+                    liquidity: U256::ZERO,
+                    tokenized_vault_id: None
+                },
+                {
+                    owner: second_owner,
+                    weight: 500.0,
+                    minimum_weight: 500.0,
+                    lower_tick: -10,
+                    upper_tick: 10,
+                    liquidity: U256::ZERO,
+                    tokenized_vault_id: None
+                }
+            ],
+            tokenized_vault_positions: [],
+            updates: [],
+            distributions: [
+                { account: first_owner, amount: 4000.0 },
+                { account: second_owner, amount: 2000.0 }
+            ]
+        });
 
         test_concentrated_liquidity_scenario!({
             campaign: {

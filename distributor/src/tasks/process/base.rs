@@ -15,7 +15,7 @@ use crate::{
         campaign::{Campaign, CampaignTarget, LiquityCollateralTarget, ProcessedCampaign},
         positions::{
             BasePosition, ConcentratedLiquidityAmmPoolPosition, FullRangeLiquidityAmmPoolPosition,
-            Positions, TokenizedVaultPosition,
+            Positions,
         },
     },
 };
@@ -77,18 +77,14 @@ pub async fn process_base_campaign(
         }
 
         for position in tokenized_vault_positions.into_iter() {
-            out.insert_tokenized_vault_position(TokenizedVaultPosition {
-                base: BasePosition {
-                    id: position.owner.0.into(),
-                    owner: position.owner,
-                    last_accrued_at: campaign.from,
-                    weight: 0.0,
-                    minimum_weight: 0.0,
-                    tokenized_vault_id: None,
-                },
-                shares: position.shares,
-                vault_id: position.vault_id,
-            })?;
+            out.insert_tokenized_vault_position(
+                position.owner,
+                campaign.from,
+                None,
+                None,
+                position.shares,
+                position.vault_id,
+            )?;
         }
 
         out.update_tokenized_vault_weights(campaign.from)?;
@@ -349,6 +345,7 @@ mod test {
             let brand: String = "foo".into();
             let mut liquity_v2_subgraph_client = LiquityV2SubgraphClient::default();
 
+            #[allow(unused)]
             let mut liquidity_land_booster = Booster {
                 positions: HashMap::new(),
                 multiplier: $liquidity_land_multiplier,
