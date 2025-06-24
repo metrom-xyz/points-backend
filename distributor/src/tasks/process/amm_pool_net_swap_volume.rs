@@ -3,7 +3,6 @@ use std::{collections::HashMap, sync::Arc};
 use alloy::primitives::Address;
 use anyhow::Context;
 use chrono::NaiveDateTime;
-use metrom_commons::types::amm_pool_id::AmmPoolId;
 
 use crate::{
     distributor::Distributor,
@@ -28,8 +27,8 @@ pub async fn process_amm_pool_net_swap_volume_campaign(
     resolved_token_prices: Arc<HashMap<Address, f64>>,
     from: NaiveDateTime,
     to: NaiveDateTime,
-    pool_id: AmmPoolId,
     target_token_address: Address,
+    target_token_decimals: i32,
 ) -> anyhow::Result<ProcessedCampaign> {
     let target_token_usd_price = resolved_token_prices
         .get(&target_token_address)
@@ -41,7 +40,7 @@ pub async fn process_amm_pool_net_swap_volume_campaign(
         })?;
 
     let amm_subgraph_client =
-        protocols_subgraph_registry.try_get_swaps(campaign.chain_id, &pool_id)?;
+        protocols_subgraph_registry.try_get_swaps(campaign.chain_id, target_token_address)?;
 
     let mut distributor = Distributor::from_base_positions(
         campaign,
@@ -51,23 +50,16 @@ pub async fn process_amm_pool_net_swap_volume_campaign(
         true,
     );
 
-    let swaps = amm_subgraph_client.fetch_swaps_in_range(from, to).await?;
+    let swaps = amm_subgraph_client
+        .fetch_swaps_in_range(from, to, target_token_decimals)
+        .await?;
 
     for swap in swaps.into_iter() {
         distributor.distribute_points(swap.timestamp)?;
 
         let (positions, _) = distributor.positions_with_data_mut();
 
-        let volume_delta = if swap.token_in == target_token_address {
-            // selling the target token here
-            -swap.amount_in
-        } else if swap.token_out == target_token_address {
-            // buying the target token here
-            swap.amount_out
-        } else {
-            anyhow::bail!("The targeted token {target_token_address} is not contained in the target pool {pool_id}");
-        };
-        let volume_delta = volume_delta * target_token_usd_price;
+        let volume_delta = swap.token_delta * target_token_usd_price;
 
         if let Some(position) = positions.base_position_by_id(&swap.from.0.into()) {
             position.weight += volume_delta;
@@ -164,21 +156,20 @@ mod test {
                 })
                 .return_once(move |_, _| Ok(positions));
 
-            let pool_id = AmmPoolId::B256(alloy::primitives::B256::random());
             let mut amm_subgraph_client = CurveSwapSubgraphClient::default();
             amm_subgraph_client.expect_fetch_swaps_in_range()
                 .times(1)
-                .withf(move |arg_from, arg_to| {
+                .withf(move |arg_from, arg_to, _| {
                     assert_eq!(*arg_from, from);
                     assert_eq!(*arg_to, to);
                     true
                 })
-                .return_once(move |_, _| Ok(vec![$($update),*]));
+                .return_once(move |_, _, _| Ok(vec![$($update),*]));
 
             let mut amms_registry = ProtocolsSubgraphRegistry::default();
             let dex: String = "foo".into();
             let amm = SupportedAmm::Croc;
-            amms_registry.add_mocked_swaps_amm(chain_id, pool_id, Box::new(amm_subgraph_client)).unwrap();
+            amms_registry.add_mocked_swaps_amm(chain_id, $campaign_target_token_address, Box::new(amm_subgraph_client)).unwrap();
 
             let mut resolved_token_prices = HashMap::new();
             resolved_token_prices.insert($campaign_target_token_address, 1.0);
@@ -197,8 +188,8 @@ mod test {
                     target: CampaignTarget::AmmPoolNetSwapVolume(AmmPoolNetSwapVolumeTarget {
                         dex: dex.clone(),
                         amm,
-                        pool_id,
-                        token_address: $campaign_target_token_address
+                        token_address: $campaign_target_token_address,
+                        token_decimals: 18
                     }),
                     interval_seconds: $campaign_interval_seconds,
                     multiplier: $campaign_multiplier,
@@ -206,8 +197,8 @@ mod test {
                 Arc::new(resolved_token_prices),
                 from,
                 to,
-                pool_id,
-                $campaign_target_token_address
+                $campaign_target_token_address,
+                18
             )
             .await
             .unwrap();
@@ -294,18 +285,12 @@ mod test {
                 AmmPoolSwap {
                     timestamp: timestamp!(0),
                     from: position_owner,
-                    token_in: target_token_address,
-                    amount_in: 10.0,
-                    token_out: Address::ZERO,
-                    amount_out: 0.0
+                    token_delta: 10.0
                 },
                 AmmPoolSwap {
                     timestamp: timestamp!(5),
                     from: position_owner,
-                    token_in: target_token_address,
-                    amount_in: 20.0,
-                    token_out: Address::ZERO,
-                    amount_out: 0.0
+                    token_delta: 20.0
                 }
             ],
             distributions: []
@@ -328,18 +313,12 @@ mod test {
                 AmmPoolSwap {
                     timestamp: timestamp!(0),
                     from: position_owner,
-                    token_in: Address::ZERO,
-                    amount_in: 0.0,
-                    token_out: target_token_address,
-                    amount_out: 10.0,
+                    token_delta: -10.0
                 },
                 AmmPoolSwap {
                     timestamp: timestamp!(5),
                     from: position_owner,
-                    token_in: Address::ZERO,
-                    amount_in: 0.0,
-                    token_out: target_token_address,
-                    amount_out: 20.0
+                    token_delta: -20.0
                 }
             ],
             distributions: [{ account: position_owner, amount: 30.0 }]

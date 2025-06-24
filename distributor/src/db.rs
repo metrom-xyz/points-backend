@@ -70,8 +70,8 @@ impl Db {
             campaign_ids: Vec<i32>,
             amms: Vec<SupportedAmm>,
             dexes: Vec<String>,
-            pool_ids: Vec<AmmPoolId>,
             token_addresses: Vec<FixedBytes<20>>,
+            token_decimals: Vec<i32>,
         }
 
         struct StoreParams {
@@ -116,8 +116,8 @@ impl Db {
                 campaign_ids: vec![],
                 amms: vec![],
                 dexes: vec![],
-                pool_ids: vec![],
                 token_addresses: vec![],
+                token_decimals: vec![],
             },
         };
 
@@ -207,12 +207,12 @@ impl Db {
                         .push(target.dex);
                     params
                         .amm_pool_net_swap_volume_targets
-                        .pool_ids
-                        .push(target.pool_id);
-                    params
-                        .amm_pool_net_swap_volume_targets
                         .token_addresses
                         .push(target.token_address.0);
+                    params
+                        .amm_pool_net_swap_volume_targets
+                        .token_decimals
+                        .push(target.token_decimals);
                 }
             }
         }
@@ -328,19 +328,20 @@ impl Db {
             .await
             .context("Could not store AMM pool liquidity targets")?;
 
-        transaction.execute(
-                "INSERT INTO amm_pool_net_swap_volume_targets(chain_id, campaign_id, amm, dex, pool_id, token_address)
-                SELECT chain_id, id, amm, dex, pool_id, token_address
-                FROM UNNEST($1::INTEGER[], $2::INTEGER[], $3::VARCHAR[], $4::VARCHAR[], $5::BYTEA[], $6::BYTEA[])
-                AS t(chain_id, id, amm, dex, pool_id, token_address)
+        transaction
+            .execute(
+                "INSERT INTO amm_pool_net_swap_volume_targets(chain_id, campaign_id, amm, dex, token_address, token_decimals)
+                SELECT chain_id, id, amm, dex, token_address, token_decimals
+                FROM UNNEST($1::INTEGER[], $2::INTEGER[], $3::VARCHAR[], $4::VARCHAR[], $5::BYTEA[], $6::INTEGER[])
+                AS t(chain_id, id, amm, dex, token_address, token_decimals)
                 ON CONFLICT (chain_id, campaign_id) DO NOTHING",
                 &[
                     &params.amm_pool_net_swap_volume_targets.chain_ids,
                     &params.amm_pool_net_swap_volume_targets.campaign_ids,
                     &params.amm_pool_net_swap_volume_targets.amms,
                     &params.amm_pool_net_swap_volume_targets.dexes,
-                    &params.amm_pool_net_swap_volume_targets.pool_ids,
                     &params.amm_pool_net_swap_volume_targets.token_addresses,
+                    &params.amm_pool_net_swap_volume_targets.token_decimals,
                 ],
             )
             .await
@@ -381,10 +382,10 @@ impl Db {
                     alt.dex AS amm_liquidity_target_dex,
                     alt.invert_tokens AS amm_liquidity_target_invert_tokens,
                     alt.weight_target_token AS amm_liquidity_target_weight_target_token,
-                    ansvt.pool_id AS amm_net_swap_volume_target_pool_id,
-                    ansvt.token_address AS amm_net_swap_volume_target_token_address,
                     ansvt.amm AS amm_net_swap_volume_target_amm,
-                    ansvt.dex AS amm_net_swap_volume_target_dex
+                    ansvt.dex AS amm_net_swap_volume_target_dex,
+                    ansvt.token_address AS amm_net_swap_volume_target_token_address,
+                    ansvt.token_decimals AS amm_net_swap_volume_target_token_decimals
                 FROM campaigns c
                     LEFT JOIN liquity_v2_debt_targets lv2dt ON c.id = lv2dt.campaign_id
                         AND c.chain_id = lv2dt.chain_id
@@ -432,16 +433,14 @@ impl Db {
                         )?
                         .map(Address),
                 })
-            } else if let Some(pool_id) =
-                row.try_get::<_, Option<AmmPoolId>>("amm_net_swap_volume_target_pool_id")?
+            } else if let Some(target_token_address) = row
+                .try_get::<_, Option<FixedBytes<20>>>("amm_net_swap_volume_target_token_address")?
             {
                 CampaignTarget::AmmPoolNetSwapVolume(AmmPoolNetSwapVolumeTarget {
                     amm: row.try_get("amm_net_swap_volume_target_amm")?,
                     dex: row.try_get("amm_net_swap_volume_target_dex")?,
-                    pool_id,
-                    token_address: Address(
-                        row.try_get("amm_net_swap_volume_target_token_address")?,
-                    ),
+                    token_address: Address(target_token_address),
+                    token_decimals: row.try_get("amm_net_swap_volume_target_token_decimals")?,
                 })
             } else {
                 anyhow::bail!("No target for campaigns with id {id}");
@@ -530,7 +529,7 @@ impl Db {
                     AND vault_id IN (SELECT UNNEST($3::BYTEA[]))",
                 &[
                     (&chain_id, Type::INT4),
-                    (&campaign_id, Type::BYTEA),
+                    (&campaign_id, Type::INT4),
                     (&tokenized_vault_ids, Type::BYTEA_ARRAY),
                 ],
             )

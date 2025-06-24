@@ -68,5 +68,6 @@ pub trait SwapsAmmSubgraphClient: Sync + Send + 'static {
         &self,
         from: NaiveDateTime,
         to: NaiveDateTime,
+        token_decimals: i32,
     ) -> anyhow::Result<Vec<AmmPoolSwap>>;
 }

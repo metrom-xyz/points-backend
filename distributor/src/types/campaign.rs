@@ -31,8 +31,8 @@ pub struct AmmPoolLiquidityTarget {
 pub struct AmmPoolNetSwapVolumeTarget {
     pub amm: SupportedAmm,
     pub dex: String,
-    pub pool_id: AmmPoolId,
     pub token_address: Address,
+    pub token_decimals: i32,
 }
 
 #[derive(Debug, Deserialize)]

@@ -96,10 +96,7 @@ type Swap {
   id: Bytes!
   timestamp: BigInt!
   from: Bytes!
-  tokenIn: Token!
-  amountIn: BigInt!
-  tokenOut: Token!
-  amountOut: BigInt!
+  tokenDelta: BigInt!
 }
 
 input Swap_filter {
@@ -131,64 +128,14 @@ input Swap_filter {
   from_not_in: [Bytes!]
   from_contains: Bytes
   from_not_contains: Bytes
-  tokenIn: String
-  tokenIn_not: String
-  tokenIn_gt: String
-  tokenIn_lt: String
-  tokenIn_gte: String
-  tokenIn_lte: String
-  tokenIn_in: [String!]
-  tokenIn_not_in: [String!]
-  tokenIn_contains: String
-  tokenIn_contains_nocase: String
-  tokenIn_not_contains: String
-  tokenIn_not_contains_nocase: String
-  tokenIn_starts_with: String
-  tokenIn_starts_with_nocase: String
-  tokenIn_not_starts_with: String
-  tokenIn_not_starts_with_nocase: String
-  tokenIn_ends_with: String
-  tokenIn_ends_with_nocase: String
-  tokenIn_not_ends_with: String
-  tokenIn_not_ends_with_nocase: String
-  tokenIn_: Token_filter
-  amountIn: BigInt
-  amountIn_not: BigInt
-  amountIn_gt: BigInt
-  amountIn_lt: BigInt
-  amountIn_gte: BigInt
-  amountIn_lte: BigInt
-  amountIn_in: [BigInt!]
-  amountIn_not_in: [BigInt!]
-  tokenOut: String
-  tokenOut_not: String
-  tokenOut_gt: String
-  tokenOut_lt: String
-  tokenOut_gte: String
-  tokenOut_lte: String
-  tokenOut_in: [String!]
-  tokenOut_not_in: [String!]
-  tokenOut_contains: String
-  tokenOut_contains_nocase: String
-  tokenOut_not_contains: String
-  tokenOut_not_contains_nocase: String
-  tokenOut_starts_with: String
-  tokenOut_starts_with_nocase: String
-  tokenOut_not_starts_with: String
-  tokenOut_not_starts_with_nocase: String
-  tokenOut_ends_with: String
-  tokenOut_ends_with_nocase: String
-  tokenOut_not_ends_with: String
-  tokenOut_not_ends_with_nocase: String
-  tokenOut_: Token_filter
-  amountOut: BigInt
-  amountOut_not: BigInt
-  amountOut_gt: BigInt
-  amountOut_lt: BigInt
-  amountOut_gte: BigInt
-  amountOut_lte: BigInt
-  amountOut_in: [BigInt!]
-  amountOut_not_in: [BigInt!]
+  tokenDelta: BigInt
+  tokenDelta_not: BigInt
+  tokenDelta_gt: BigInt
+  tokenDelta_lt: BigInt
+  tokenDelta_gte: BigInt
+  tokenDelta_lte: BigInt
+  tokenDelta_in: [BigInt!]
+  tokenDelta_not_in: [BigInt!]
   """
   Filter for the block changed event.
   """
@@ -201,18 +148,7 @@ enum Swap_orderBy {
   id
   timestamp
   from
-  tokenIn
-  tokenIn__id
-  tokenIn__name
-  tokenIn__symbol
-  tokenIn__decimals
-  amountIn
-  tokenOut
-  tokenOut__id
-  tokenOut__name
-  tokenOut__symbol
-  tokenOut__decimals
-  amountOut
+  tokenDelta
 }
 
 """

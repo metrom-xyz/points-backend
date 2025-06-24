@@ -106,7 +106,7 @@ impl TokenizedVaultUnderlyingPosition for BasePosition {
     }
 
     fn is_active(&self, _: &Self::Data) -> bool {
-        self.minimum_weight > 0.0
+        self.minimum_weight != 0.0
     }
 
     fn update_weight(
@@ -140,32 +140,6 @@ pub struct TokenizedVaultPosition {
     pub base: BasePosition,
     pub shares: U256,
     pub vault_id: Bytes,
-}
-
-impl TokenizedVaultPosition {
-    pub fn new(
-        owner: Address,
-        last_accrued_at: NaiveDateTime,
-        weight: Option<f64>,
-        minimum_weight: Option<f64>,
-        shares: U256,
-        vault_id: Bytes,
-    ) -> Self {
-        let owner_bytes: Bytes = owner.0.into();
-
-        Self {
-            base: BasePosition {
-                id: Bytes::from([vault_id.clone(), owner_bytes].concat()),
-                owner,
-                last_accrued_at,
-                weight: weight.unwrap_or(0.0),
-                minimum_weight: minimum_weight.unwrap_or(0.0),
-                tokenized_vault_id: None,
-            },
-            shares,
-            vault_id,
-        }
-    }
 }
 
 impl Position for TokenizedVaultPosition {
@@ -310,10 +284,6 @@ impl<U: TokenizedVaultUnderlyingPosition> Positions<U> {
         }
 
         Ok(())
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.standalone.is_empty() && self.tokenized_vaults.is_empty()
     }
 
     pub fn tokenized_vault_ids(&self) -> Vec<Bytes> {

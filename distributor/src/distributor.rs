@@ -53,7 +53,8 @@ impl<P: TokenizedVaultUnderlyingPosition> Distributor<'_, P> {
             let mut accrued_points = 0.0;
 
             for _ in 0..(accrual_interval / self.campaign.interval_seconds) {
-                let mut accrued_in_interval = position.minimum_weight() * self.campaign.multiplier;
+                let mut accrued_in_interval =
+                    position.minimum_weight().min(0.0) * self.campaign.multiplier;
 
                 let new_accrual_time = position.last_accrued_at()
                     + Duration::from_secs(self.campaign.interval_seconds as u64);

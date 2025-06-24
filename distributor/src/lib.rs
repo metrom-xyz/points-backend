@@ -73,9 +73,9 @@ pub async fn start() {
                                 )
                             });
                     }
-                    DexProtocolType::Swaps { pool_id } => {
+                    DexProtocolType::Swaps { token_address } => {
                         protocols_subgraph_registry
-                            .add_amm_swap(chain_id, amm, config.subgraph_url, pool_id)
+                            .add_amm_swap(chain_id, amm, config.subgraph_url, token_address)
                             .unwrap_or_else(|err| {
                                 panic!(
                                     "Could not add AMM protocol {brand} with AMM {amm} to AMM swaps subgraph registry: {err:?}"
