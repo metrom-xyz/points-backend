@@ -16,6 +16,7 @@ pub struct ConcentratedLiquidityAmmPoolPosition {
 }
 
 impl ConcentratedLiquidityAmmPoolPosition {
+    #[allow(clippy::too_many_arguments)]
     pub fn new_without_usd_value(
         id: Bytes,
         owner: Address,
@@ -99,7 +100,7 @@ impl TokenizedVaultUnderlyingPosition for ConcentratedLiquidityAmmPoolPosition {
     type Delta = I256;
 
     fn id(&self) -> &Bytes {
-        &self.base.id()
+        self.base.id()
     }
 
     fn vault_id(&self) -> Option<&Bytes> {
@@ -140,7 +141,7 @@ impl TokenizedVaultUnderlyingPosition for ConcentratedLiquidityAmmPoolPosition {
                 self.liquidity += absolute_delta;
             }
 
-            self.base.weight = concentrated_amm_pool_position_weight(self, &data)?;
+            self.base.weight = concentrated_amm_pool_position_weight(self, data)?;
         }
 
         if previous_weight == 0.0 && self.base.weight > 0.0 {

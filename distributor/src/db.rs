@@ -500,8 +500,7 @@ impl Db {
                 last_accrued_at: row.try_get("last_accrued_at")?,
                 weight: row.try_get("weight")?,
                 minimum_weight: row.try_get("minimum_weight")?,
-                tokenized_vault_id: tokenized_vault_id
-                    .map(|tokenized_vault_id| Bytes::from(tokenized_vault_id)),
+                tokenized_vault_id: tokenized_vault_id.map(Bytes::from),
             })
         }
 

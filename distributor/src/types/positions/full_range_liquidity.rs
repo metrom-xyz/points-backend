@@ -129,7 +129,7 @@ impl TokenizedVaultUnderlyingPosition for FullRangeLiquidityAmmPoolPosition {
                 self.liquidity += absolute_delta;
             }
 
-            self.base.weight = full_range_amm_pool_position_weight(self, &data)?;
+            self.base.weight = full_range_amm_pool_position_weight(self, data)?;
         }
 
         if previous_weight == 0.0 && self.base.weight > 0.0 {

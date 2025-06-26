@@ -173,10 +173,9 @@ impl ProtocolsSubgraphRegistry {
     }
 
     pub fn try_get_gmx_v1(&self, dex: &String) -> anyhow::Result<&GmxV1SubgraphClient> {
-        Ok(self
-            .gmx_v1s
+        self.gmx_v1s
             .get(dex)
-            .with_context(|| format!("No mixed liquidity dex {dex} in the registry"))?)
+            .with_context(|| format!("No mixed liquidity dex {dex} in the registry"))
     }
 
     // tests-related functions

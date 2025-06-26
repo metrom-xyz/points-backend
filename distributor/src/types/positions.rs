@@ -63,7 +63,7 @@ pub struct BasePosition {
 
 impl Position for BasePosition {
     fn weight(&self) -> f64 {
-        self.minimum_weight
+        self.weight
     }
 
     fn minimum_weight(&self) -> f64 {
@@ -394,12 +394,12 @@ impl<U: TokenizedVaultUnderlyingPosition> Positions<U> {
         timestamp: NaiveDateTime,
         data: &U::Data,
     ) -> anyhow::Result<Vec<&mut dyn Position>> {
-        self.update_weights(timestamp, &data)?;
+        self.update_weights(timestamp, data)?;
 
         let mut resolved_positions: Vec<&mut dyn Position> = self
             .standalone
             .values_mut()
-            .filter(|pos| pos.is_active(&data))
+            .filter(|pos| pos.is_active(data))
             .map(|pos| pos as &mut dyn Position)
             .collect();
 

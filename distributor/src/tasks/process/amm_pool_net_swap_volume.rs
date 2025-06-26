@@ -293,7 +293,7 @@ mod test {
                     token_delta: 20.0
                 }
             ],
-            distributions: []
+            distributions: [{ account: position_owner, amount: 30.0 }]
         });
 
         test_scenario!({
@@ -321,7 +321,8 @@ mod test {
                     token_delta: -20.0
                 }
             ],
-            distributions: [{ account: position_owner, amount: 30.0 }]
+            distributions: []
+
         });
     }
 
