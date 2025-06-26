@@ -6,7 +6,7 @@ use metrom_commons::{
     clients::subgraph::SubgraphClientError,
     subgraphs::liquity_v2::LiquityV2SubgraphClient as CommonsLiquityV2SubgraphClient,
     types::{
-        positions::LiquityV2DebtPositions,
+        positions::BaseWeightedPositions,
         updates::{LiquityV2MintedDebtUpdateEvent, LiquityV2StabilityPoolUpdateEvent, Update},
     },
 };
@@ -41,7 +41,7 @@ impl LiquityV2SubgraphClient {
         &self,
         block_number: i64,
         collateral: Address,
-    ) -> anyhow::Result<LiquityV2DebtPositions> {
+    ) -> anyhow::Result<BaseWeightedPositions> {
         self.inner
             .fetch_minted_debt_positions_at_block(block_number, collateral)
             .await
@@ -62,7 +62,7 @@ impl LiquityV2SubgraphClient {
         &self,
         block_number: i64,
         collateral: Address,
-    ) -> anyhow::Result<LiquityV2DebtPositions> {
+    ) -> anyhow::Result<BaseWeightedPositions> {
         self.inner
             .fetch_stability_pool_positions_at_block(block_number, collateral)
             .await
@@ -98,7 +98,7 @@ mockall::mock! {
             &self,
             block_number: i64,
             collateral: Address,
-        ) -> anyhow::Result<LiquityV2DebtPositions>;
+        ) -> anyhow::Result<BaseWeightedPositions>;
 
         pub async fn fetch_minted_debt_updates_in_range(
             &self,
@@ -111,7 +111,7 @@ mockall::mock! {
             &self,
             block_number: i64,
             collateral: Address,
-        ) -> anyhow::Result<LiquityV2DebtPositions>;
+        ) -> anyhow::Result<BaseWeightedPositions>;
 
         pub async fn fetch_stability_pool_updates_in_range(
             &self,

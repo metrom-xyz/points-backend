@@ -3,8 +3,8 @@ use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
     clients::subgraph::{SubgraphClient, SubgraphClientError},
-    subgraphs::{amms::AmmSubgraphClient, SerdeAddress, SerdeBytes, SerdeU256},
-    utils::{humanize_u256, u256_to_naive_date_time},
+    subgraphs::{amms::AmmSubgraphClient, SerdeAddress, SerdeBytes, SerdeI256, SerdeU256},
+    utils::{humanize_i256, u256_to_naive_date_time},
 };
 
 use crate::{
@@ -18,22 +18,12 @@ use super::SwapsAmmSubgraphClient;
 // swaps in range query struct
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "curve-swaps-subgraph", graphql_type = "Token")]
-struct WrappedTokenData {
-    id: SerdeAddress,
-    decimals: i32,
-}
-
-#[derive(QueryFragment, Debug)]
 #[cynic(schema = "curve-swaps-subgraph", graphql_type = "Swap")]
 struct Swap {
     id: SerdeBytes,
     timestamp: SerdeU256,
     from: SerdeAddress,
-    token_in: WrappedTokenData,
-    amount_in: SerdeU256,
-    token_out: WrappedTokenData,
-    amount_out: SerdeU256,
+    token_delta: SerdeI256,
 }
 
 #[derive(QueryVariables, Debug)]
@@ -86,6 +76,7 @@ impl SwapsAmmSubgraphClient for CurveSwapsSubgraphClient {
         &self,
         from: NaiveDateTime,
         to: NaiveDateTime,
+        token_decimals: i32,
     ) -> anyhow::Result<Vec<AmmPoolSwap>> {
         if to <= from {
             anyhow::bail!("Invalid range {to} <= {from}");
@@ -126,15 +117,9 @@ impl SwapsAmmSubgraphClient for CurveSwapsSubgraphClient {
                     update: AmmPoolSwap {
                         timestamp: u256_to_naive_date_time(subgraph_swap.timestamp.0)?,
                         from: subgraph_swap.from.0,
-                        token_in: subgraph_swap.token_in.id.0,
-                        amount_in: humanize_u256(
-                            subgraph_swap.amount_in.0,
-                            subgraph_swap.token_in.decimals as u8,
-                        )?,
-                        token_out: subgraph_swap.token_out.id.0,
-                        amount_out: humanize_u256(
-                            subgraph_swap.amount_out.0,
-                            subgraph_swap.token_out.decimals as u8,
+                        token_delta: humanize_i256(
+                            subgraph_swap.token_delta.0,
+                            token_decimals as u8,
                         )?,
                     },
                 });
@@ -166,7 +151,8 @@ mockall::mock! {
         async fn fetch_swaps_in_range(
             &self,
             from: NaiveDateTime,
-            to: NaiveDateTime
+            to: NaiveDateTime,
+            token_decimals: i32
         ) -> anyhow::Result<Vec<AmmPoolSwap>>;
     }
 }

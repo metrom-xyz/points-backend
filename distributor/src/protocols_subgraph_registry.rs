@@ -1,17 +1,20 @@
 use std::collections::HashMap;
 
+use alloy::primitives::Address;
 use anyhow::Context;
 use commons::SupportedAmm;
-use metrom_commons::types::amm_pool_id::AmmPoolId;
 
 use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
-    subgraphs::amms::{
-        croc::CrocSubgraphClient, curve::CurveSubgraphClient,
-        curve_swaps::CurveSwapsSubgraphClient, nuri::NuriSubgraphClient,
-        uniswap_v3::UniswapV3SubgraphClient, velodrome::VelodromeSubgraphClient,
-        ConcentratedLiquidityAmmSubgraphClientExt, FullRangeLiquidityAmmSubgraphClientExt,
-        MixedLiquidityAmmSubgraphClientExt, SwapsAmmSubgraphClient,
+    subgraphs::{
+        amms::{
+            croc::CrocSubgraphClient, curve::CurveSubgraphClient,
+            curve_swaps::CurveSwapsSubgraphClient, nuri::NuriSubgraphClient,
+            uniswap_v3::UniswapV3SubgraphClient, velodrome::VelodromeSubgraphClient,
+            ConcentratedLiquidityAmmSubgraphClientExt, FullRangeLiquidityAmmSubgraphClientExt,
+            MixedLiquidityAmmSubgraphClientExt, SwapsAmmSubgraphClient,
+        },
+        gmx_v1::GmxV1SubgraphClient,
     },
     types::config::LiquidityLandConfig,
 };
@@ -25,8 +28,9 @@ pub struct ProtocolsSubgraphRegistry {
         HashMap<String, Box<dyn ConcentratedLiquidityAmmSubgraphClientExt>>,
     full_range_liquidity_amms: HashMap<String, Box<dyn FullRangeLiquidityAmmSubgraphClientExt>>,
     mixed_liquidity_amms: HashMap<String, Box<dyn MixedLiquidityAmmSubgraphClientExt>>,
-    swap_amms: HashMap<i32, HashMap<AmmPoolId, Box<dyn SwapsAmmSubgraphClient>>>,
+    swap_amms: HashMap<i32, HashMap<Address, Box<dyn SwapsAmmSubgraphClient>>>,
     pub liquity_v2s: HashMap<String, LiquityV2SubgraphClient>,
+    gmx_v1s: HashMap<String, GmxV1SubgraphClient>,
 }
 
 impl ProtocolsSubgraphRegistry {
@@ -65,6 +69,10 @@ impl ProtocolsSubgraphRegistry {
                     Box::new(VelodromeSubgraphClient::new(dex, url.clone())?),
                 );
             }
+            SupportedAmm::GmxV1 => {
+                self.gmx_v1s
+                    .insert(dex.clone(), GmxV1SubgraphClient::new(dex, url.clone())?);
+            }
         };
 
         Ok(())
@@ -75,12 +83,12 @@ impl ProtocolsSubgraphRegistry {
         chain_id: i32,
         amm: SupportedAmm,
         url: String,
-        pool_id: AmmPoolId,
+        token_address: Address,
     ) -> anyhow::Result<()> {
         match amm {
             SupportedAmm::Curve => {
                 self.swap_amms.entry(chain_id).or_default().insert(
-                    pool_id,
+                    token_address,
                     Box::new(CurveSwapsSubgraphClient::new(url.clone())?),
                 );
             }
@@ -147,14 +155,14 @@ impl ProtocolsSubgraphRegistry {
     pub fn try_get_swaps(
         &self,
         chain_id: i32,
-        pool_id: &AmmPoolId,
+        token_address: Address,
     ) -> anyhow::Result<&dyn SwapsAmmSubgraphClient> {
         Ok(self
             .swap_amms
             .get(&chain_id)
             .with_context(|| format!("No swaps dex for chain with id {chain_id}"))?
-            .get(pool_id)
-            .with_context(|| format!("No swaps dex for pool {pool_id} in the registry"))?
+            .get(&token_address)
+            .with_context(|| format!("No swaps dex for token {token_address} in the registry"))?
             .as_ref())
     }
 
@@ -162,6 +170,12 @@ impl ProtocolsSubgraphRegistry {
         self.liquity_v2s
             .get(brand)
             .with_context(|| format!("No Liquity v2 brand {brand} in the registry"))
+    }
+
+    pub fn try_get_gmx_v1(&self, dex: &String) -> anyhow::Result<&GmxV1SubgraphClient> {
+        self.gmx_v1s
+            .get(dex)
+            .with_context(|| format!("No mixed liquidity dex {dex} in the registry"))
     }
 
     // tests-related functions
@@ -180,13 +194,13 @@ impl ProtocolsSubgraphRegistry {
     pub fn add_mocked_swaps_amm(
         &mut self,
         chain_id: i32,
-        pool_id: AmmPoolId,
+        token_address: Address,
         client: Box<dyn SwapsAmmSubgraphClient>,
     ) -> anyhow::Result<()> {
         self.swap_amms
             .entry(chain_id)
             .or_default()
-            .insert(pool_id, client);
+            .insert(token_address, client);
         Ok(())
     }
 

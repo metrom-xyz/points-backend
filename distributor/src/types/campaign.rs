@@ -6,9 +6,11 @@ use commons::SupportedAmm;
 use metrom_commons::types::amm_pool_id::AmmPoolId;
 use serde::Deserialize;
 
+use crate::types::positions::{ConcentratedLiquidityAmmPoolPosition, Positions};
+
 use super::positions::{
-    BasePosition, ConcentratedLiquidityAmmPool, ConcentratedLiquidityAmmPoolPositions,
-    FullRangeLiquidityAmmPool, FullRangeLiquidityAmmPoolPosition,
+    BasePosition, ConcentratedLiquidityAmmPool, FullRangeLiquidityAmmPool,
+    FullRangeLiquidityAmmPoolPosition,
 };
 
 #[derive(Debug, Deserialize)]
@@ -29,8 +31,8 @@ pub struct AmmPoolLiquidityTarget {
 pub struct AmmPoolNetSwapVolumeTarget {
     pub amm: SupportedAmm,
     pub dex: String,
-    pub pool_id: AmmPoolId,
     pub token_address: Address,
+    pub token_decimals: i32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -66,9 +68,9 @@ pub struct DistributionSnapshot {
 pub struct ProcessedCampaign {
     pub concentrated_liquidity_amm_pool: Option<ConcentratedLiquidityAmmPool>,
     pub full_range_liquidity_amm_pool: Option<FullRangeLiquidityAmmPool>,
-    pub base_positions: Vec<BasePosition>,
-    pub concentrated_liquidity_amm_pool_positions: ConcentratedLiquidityAmmPoolPositions,
-    pub full_range_liquidity_amm_pool_positions: Vec<FullRangeLiquidityAmmPoolPosition>,
+    pub base_positions: Positions<BasePosition>,
+    pub concentrated_liquidity_amm_pool_positions: Positions<ConcentratedLiquidityAmmPoolPosition>,
+    pub full_range_liquidity_amm_pool_positions: Positions<FullRangeLiquidityAmmPoolPosition>,
     pub point_distributions: HashMap<Address, f64>,
     pub point_distribution_snapshots: Vec<DistributionSnapshot>,
 }

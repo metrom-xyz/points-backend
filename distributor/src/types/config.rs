@@ -2,7 +2,6 @@ use std::collections::HashMap;
 
 use alloy::primitives::Address;
 use commons::SupportedAmm;
-use metrom_commons::types::amm_pool_id::AmmPoolId;
 use serde::Deserialize;
 
 use super::campaign::CampaignTarget;
@@ -30,7 +29,7 @@ pub struct LiquityV2ProtocolConfig {
 #[serde(tag = "type")]
 pub enum DexProtocolType {
     Liquidity,
-    Swaps { pool_id: AmmPoolId },
+    Swaps { token_address: Address },
 }
 
 #[derive(Deserialize)]

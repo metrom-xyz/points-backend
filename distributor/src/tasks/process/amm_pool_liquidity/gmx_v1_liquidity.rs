@@ -1,0 +1,245 @@
+use std::sync::Arc;
+
+use alloy::primitives::{Bytes, U256};
+use anyhow::Context;
+use chrono::NaiveDateTime;
+use metrom_commons::{
+    types::{amm_pool_id::AmmPoolId, updates::FullRangeAmmPoolUpdateEvent, LightBlock},
+    utils::{humanize_i256, humanize_u256},
+};
+
+use crate::{
+    distributor::Distributor,
+    subgraphs::gmx_v1::GmxV1SubgraphClient,
+    types::{
+        campaign::{Campaign, ProcessedCampaign},
+        positions::{
+            BasePosition, ConcentratedLiquidityAmmPoolPosition, FullRangeLiquidityAmmPoolPosition,
+            Positions, TokenizedVaultUnderlyingPosition,
+        },
+    },
+};
+
+#[cfg_attr(test, mockall_double::double)]
+use crate::db::Db;
+
+#[allow(clippy::too_many_arguments)]
+pub async fn process_gmx_v1_amm_pool_liquidity_campaign(
+    db: Arc<Db>,
+    amm_subgraph_client: &GmxV1SubgraphClient,
+    campaign: &Campaign,
+    activation_block: Option<LightBlock>,
+    from: NaiveDateTime,
+    to: NaiveDateTime,
+    amm_pool_id: AmmPoolId,
+) -> anyhow::Result<ProcessedCampaign> {
+    let collateral = if let AmmPoolId::Address(address) = amm_pool_id {
+        address
+    } else {
+        anyhow::bail!("No collateral address passed in for GMX v1 campaign")
+    };
+
+    let mut positions = if let Some(activation_block) = activation_block {
+        let raw_positions = amm_subgraph_client
+            .fetch_positions_at_block(activation_block.number, collateral)
+            .await?;
+
+        let mut positions = Positions::<BasePosition>::default();
+
+        for (_, position) in raw_positions.standalone.into_iter() {
+            let weight = humanize_u256(position.weight, 18)?;
+
+            positions.insert_base_position(BasePosition {
+                id: position.id,
+                last_accrued_at: campaign.from,
+                minimum_weight: weight,
+                weight,
+                owner: position.owner,
+                tokenized_vault_id: position.tokenized_vault_id,
+            });
+        }
+
+        for tokenized_vault in raw_positions.tokenized_vaults.into_values() {
+            for (_, position) in tokenized_vault.underlying_positions.into_iter() {
+                let weight = humanize_u256(position.weight, 18)?;
+
+                positions.insert_base_position(BasePosition {
+                    id: position.id,
+                    last_accrued_at: campaign.from,
+                    minimum_weight: weight,
+                    weight,
+                    owner: position.owner,
+                    tokenized_vault_id: position.tokenized_vault_id,
+                });
+            }
+
+            for (_, position) in tokenized_vault.positions.into_iter() {
+                positions.insert_tokenized_vault_position(
+                    position.owner,
+                    campaign.from,
+                    None,
+                    None,
+                    position.shares,
+                    position.vault_id,
+                )?;
+            }
+        }
+
+        positions
+    } else {
+        db.get_campaign_base_positions(campaign.chain_id, campaign.id)
+            .await?
+    };
+
+    positions.update_weights(campaign.from, &())?;
+
+    let mut distributor = Distributor::from_base_positions(campaign, positions, None, false);
+
+    let updates = amm_subgraph_client
+        .fetch_updates_in_range(from, to, collateral)
+        .await?;
+
+    for update in updates.into_iter() {
+        distributor.distribute_points(update.timestamp)?;
+
+        let (positions, _) = distributor.positions_with_data_mut();
+
+        match update.event {
+            FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                position_id,
+                owner,
+                delta,
+                tokenized_vault_id,
+            } => {
+                match positions.base_position_by_id(&position_id) {
+                    Some(position) => {
+                        position.update_weight(
+                            Some(humanize_i256(delta, 18)?),
+                            update.timestamp,
+                            &(),
+                        )?;
+                    }
+                    None => {
+                        let resolved_delta: U256 = delta.try_into().context("Negative removal")?;
+                        let resolved_delta = humanize_u256(resolved_delta, 18)?;
+
+                        positions.insert_base_position(BasePosition {
+                            id: position_id,
+                            last_accrued_at: campaign.from,
+                            minimum_weight: resolved_delta,
+                            weight: resolved_delta,
+                            owner,
+                            tokenized_vault_id,
+                        });
+                    }
+                };
+            }
+            FullRangeAmmPoolUpdateEvent::LiquidityTransfer { from, to, amount } => {
+                let from_bytes: Bytes = from.0.into();
+                if let Some(position) = positions.base_position_by_id(&from_bytes) {
+                    let amount = humanize_u256(amount, 18)?;
+
+                    position.weight -= amount;
+
+                    let position_id = position.id.clone();
+                    let tokenized_vault_id = position.tokenized_vault_id.clone();
+
+                    let to_bytes: Bytes = to.0.into();
+                    match positions.base_position_by_id(&to_bytes) {
+                        None => {
+                            positions.insert_base_position(BasePosition {
+                                id: position_id,
+                                last_accrued_at: campaign.from,
+                                minimum_weight: amount,
+                                weight: amount,
+                                owner: to,
+                                tokenized_vault_id,
+                            });
+                        }
+                        Some(position) => {
+                            position.weight += amount;
+                        }
+                    }
+                }
+            }
+            FullRangeAmmPoolUpdateEvent::TokenizedVaultLiquidityChange {
+                vault_id,
+                owner,
+                delta,
+            } => {
+                if let Some(tokenized_vault) = positions.tokenized_vault_by_id(&vault_id) {
+                    if let Some(position) = tokenized_vault.vault_position_by_owner(&owner) {
+                        let absolute_delta: U256 = delta.abs().try_into()?;
+                        if delta.is_negative() {
+                            position.shares = position
+                                .shares
+                                .checked_sub(absolute_delta)
+                                .with_context(|| {
+                                    format!(
+                                        "Tried to burn more than allowed on tokenized vault position for owner {}",
+                                        owner
+                                    )
+                                })?;
+                        } else {
+                            position.shares += absolute_delta;
+                        }
+                    } else {
+                        let resolved_delta: U256 = delta.try_into().with_context(|| {
+                            format!("Negative delta for new ALM position for owner {}", owner)
+                        })?;
+
+                        tokenized_vault.insert_vault_position(
+                            owner,
+                            campaign.from,
+                            None,
+                            None,
+                            resolved_delta,
+                            vault_id,
+                        );
+                    }
+                }
+            }
+            FullRangeAmmPoolUpdateEvent::TokenizedVaultLiquidityTransfer {
+                vault_id,
+                owner,
+                to,
+                amount,
+            } => {
+                if let Some(tokenized_vault) = positions.tokenized_vault_by_id(&vault_id) {
+                    if let Some(position) = tokenized_vault.vault_position_by_owner(&owner) {
+                        position.shares -= amount;
+                    } else {
+                        return Err(anyhow::anyhow!("No source position owned by {owner} while processing a liquidity transfer event"));
+                    }
+
+                    if let Some(position) = tokenized_vault.vault_position_by_owner(&to) {
+                        position.shares += amount;
+                    } else {
+                        tokenized_vault.insert_vault_position(
+                            owner,
+                            campaign.from,
+                            None,
+                            None,
+                            amount,
+                            vault_id,
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    let finalized_bundle = distributor.finalize(to)?;
+
+    Ok(ProcessedCampaign {
+        concentrated_liquidity_amm_pool: None,
+        full_range_liquidity_amm_pool: None,
+        base_positions: finalized_bundle.positions,
+        concentrated_liquidity_amm_pool_positions:
+            Positions::<ConcentratedLiquidityAmmPoolPosition>::default(),
+        full_range_liquidity_amm_pool_positions:
+            Positions::<FullRangeLiquidityAmmPoolPosition>::default(),
+        point_distributions: finalized_bundle.distributions,
+        point_distribution_snapshots: finalized_bundle.distribution_snapshots,
+    })
+}
