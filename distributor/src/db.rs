@@ -907,6 +907,7 @@ impl Db {
             last_accrued_ats: Vec<NaiveDateTime>,
             weights: Vec<f64>,
             minimum_weights: Vec<f64>,
+            tokenized_vault_ids: Vec<Option<&'a [u8]>>,
         }
 
         let mut tokenized_vault_positions: Vec<TokenizedVaultPosition> = vec![];
@@ -923,6 +924,7 @@ impl Db {
                     last_accrued_ats: vec![],
                     weights: vec![],
                     minimum_weights: vec![],
+                    tokenized_vault_ids: vec![],
                 },
                 |mut acc, position| {
                     acc.ids.push(&position.id);
@@ -930,6 +932,8 @@ impl Db {
                     acc.last_accrued_ats.push(position.last_accrued_at);
                     acc.weights.push(position.weight);
                     acc.minimum_weights.push(position.minimum_weight);
+                    acc.tokenized_vault_ids
+                        .push(position.tokenized_vault_id.as_ref().map(|id| &*id.0));
 
                     acc
                 },
@@ -944,7 +948,8 @@ impl Db {
                         owner,
                         last_accrued_at,
                         weight,
-                        minimum_weight
+                        minimum_weight,
+                        tokenized_vault_id
                     )
                     SELECT
                         $1,
@@ -953,20 +958,23 @@ impl Db {
                         owner,
                         last_accrued_at,
                         weight,
-                        minimum_weight
+                        minimum_weight,
+                        tokenized_vault_id
                     FROM UNNEST (
                         $3::BYTEA[],
                         $4::BYTEA[],
                         $5::TIMESTAMP[],
                         $6::DOUBLE PRECISION[],
-                        $7::DOUBLE PRECISION[]
+                        $7::DOUBLE PRECISION[],
+                        $8::BYTEA[]
                     )
                     AS t(
                         id,
                         owner,
                         last_accrued_at,
                         weight,
-                        minimum_weight
+                        minimum_weight,
+                        tokenized_vault_id
                     )
                     ON CONFLICT (chain_id, campaign_id, id)
                     DO UPDATE SET
@@ -982,6 +990,7 @@ impl Db {
                         &params.last_accrued_ats,
                         &params.weights,
                         &params.minimum_weights,
+                        &params.tokenized_vault_ids,
                     ],
                 )
                 .await
