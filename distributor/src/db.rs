@@ -605,18 +605,18 @@ impl Db {
             .context("Could not connect to the database")?
             .query_typed(
                 "SELECT 
-                        id,
-                        owner,
-                        last_accrued_at,
-                        weight,
-                        minimum_weight,
-                        lower_tick,
-                        upper_tick,
-                        liquidity,
-                        tokenized_vault_id
-                    FROM concentrated_liquidity_amm_pool_positions
-                    WHERE chain_id = $1
-                        AND campaign_id = $2",
+                    id,
+                    owner,
+                    last_accrued_at,
+                    weight,
+                    minimum_weight,
+                    lower_tick,
+                    upper_tick,
+                    liquidity,
+                    tokenized_vault_id
+                FROM concentrated_liquidity_amm_pool_positions
+                WHERE chain_id = $1
+                    AND campaign_id = $2",
                 &[(&chain_id, Type::INT4), (&campaign_id, Type::INT4)],
             )
             .await
@@ -661,12 +661,12 @@ impl Db {
                     last_accrued_at,
                     weight,
                     minimum_weight,
-                    liquidity,
-                    strategy_id
+                    shares,
+                    vault_id
                 FROM tokenized_vault_positions
                 WHERE chain_id = $1
                     AND campaign_id = $2
-                    AND strategy_id IN (SELECT UNNEST($3::BYTEA[]))",
+                    AND vault_id IN (SELECT UNNEST($3::BYTEA[]))",
                 &[
                     (&chain_id, Type::INT4),
                     (&campaign_id, Type::INT4),
@@ -676,14 +676,14 @@ impl Db {
             .await?;
 
         for row in rows.into_iter() {
-            let tokenized_vault_id: Vec<u8> = row.try_get("strategy_id")?;
+            let tokenized_vault_id: Vec<u8> = row.try_get("vault_id")?;
 
             positions.insert_tokenized_vault_position(
                 Address(row.try_get("owner")?),
                 row.try_get("last_accrued_at")?,
                 Some(row.try_get("weight")?),
                 Some(row.try_get("minimum_weight")?),
-                row.try_get("liquidity")?,
+                row.try_get("shares")?,
                 Bytes::from(tokenized_vault_id),
             )?;
         }
