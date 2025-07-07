@@ -43,6 +43,7 @@ pub struct DexProtocolConfig {
 pub struct ProtocolsConfig {
     pub liquity_v2s: HashMap<String, LiquityV2ProtocolConfig>,
     pub dexes: HashMap<String, HashMap<SupportedAmm, DexProtocolConfig>>,
+    pub gmx_v1s: HashMap<String, String>,
 }
 
 #[derive(Deserialize)]

@@ -3,7 +3,7 @@ resolver = "2"
 members = ["api", "commons", "distributor"]
 
 [workspace.package]
-rust-version = "1.86.0"
+rust-version = "1.88.0"
 
 [profile.release]
 codegen-units = 1

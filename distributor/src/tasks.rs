@@ -18,6 +18,7 @@ use tokio::task::JoinSet;
 use crate::{
     distributor::Booster,
     protocols_subgraph_registry::ProtocolsSubgraphRegistry,
+    tasks::process::gmx_v1_liquidity::process_gmx_v1_liquidity_campaign,
     types::campaign::{Campaign, CampaignTarget},
 };
 
@@ -131,7 +132,12 @@ async fn update_campaign(
     let to = to.min(campaign.to);
 
     if from == to {
-        tracing::warn!("Update period's from ({}) is the same as the to ({}) for campaign {}, skipping update cycle", from, to, campaign.id);
+        tracing::warn!(
+            "Update period's from ({}) is the same as the to ({}) for campaign {}, skipping update cycle",
+            from,
+            to,
+            campaign.id
+        );
         return Ok(());
     }
 
@@ -189,6 +195,22 @@ async fn update_campaign(
                 )
             })?
         }
+        CampaignTarget::GmxV1Liquidity(ref target) => process_gmx_v1_liquidity_campaign(
+            db.clone(),
+            protocols_subgraph_registry.clone(),
+            &campaign,
+            activation_block,
+            from,
+            to,
+            &target.brand,
+        )
+        .await
+        .with_context(|| {
+            format!(
+                "Could not process GMX v1 liquidity campaign with id {}",
+                campaign.id
+            )
+        })?,
     };
 
     campaign.updated_at = Some(to);

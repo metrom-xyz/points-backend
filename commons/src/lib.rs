@@ -13,7 +13,6 @@ pub enum SupportedAmm {
     Nuri,
     Velodrome,
     UniswapV3,
-    GmxV1,
 }
 
 impl FromStr for SupportedAmm {
@@ -26,7 +25,6 @@ impl FromStr for SupportedAmm {
             "nuri" => Ok(Self::Nuri),
             "velodrome" => Ok(Self::Velodrome),
             "uniswap-v3" => Ok(Self::UniswapV3),
-            "gmx-v1" => Ok(Self::GmxV1),
             _ => anyhow::bail!("String {value} cannot be converted to a valid AMM"),
         }
     }
@@ -40,7 +38,6 @@ impl Display for SupportedAmm {
             SupportedAmm::Nuri => write!(f, "nuri"),
             SupportedAmm::Velodrome => write!(f, "velodrome"),
             SupportedAmm::UniswapV3 => write!(f, "uniswap-v3"),
-            SupportedAmm::GmxV1 => write!(f, "gmx-v1"),
         }
     }
 }

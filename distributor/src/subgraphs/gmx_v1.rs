@@ -1,4 +1,3 @@
-use alloy::primitives::Address;
 use chrono::NaiveDateTime;
 use metrom_commons::{
     clients::subgraph::SubgraphClientError,
@@ -31,22 +30,16 @@ impl GmxV1SubgraphClient {
     pub async fn fetch_positions_at_block(
         &self,
         block_number: i64,
-        collateral: Address,
     ) -> anyhow::Result<BaseWeightedPositions> {
-        self.inner
-            .fetch_positions_at_block(block_number, collateral)
-            .await
+        self.inner.fetch_positions_at_block(block_number).await
     }
 
     pub async fn fetch_updates_in_range(
         &self,
         from: NaiveDateTime,
         to: NaiveDateTime,
-        collateral: Address,
     ) -> anyhow::Result<Vec<Update<FullRangeAmmPoolUpdateEvent>>> {
-        self.inner
-            .fetch_updates_in_range(from, to, collateral)
-            .await
+        self.inner.fetch_updates_in_range(from, to).await
     }
 }
 
@@ -61,14 +54,12 @@ mockall::mock! {
         pub async fn fetch_positions_at_block(
             &self,
             block_number: i64,
-            collateral: Address,
         ) -> anyhow::Result<BaseWeightedPositions>;
 
         pub async fn fetch_updates_in_range(
             &self,
             from: NaiveDateTime,
             to: NaiveDateTime,
-            collateral: Address,
         ) -> anyhow::Result<Vec<Update<FullRangeAmmPoolUpdateEvent>>>;
     }
 }

@@ -219,8 +219,7 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
                                 .checked_sub(absolute_delta)
                                 .with_context(|| {
                                     format!(
-                                        "Tried to burn more than allowed on ALM position for owner {}",
-                                        owner
+                                        "Tried to burn more than allowed on ALM position for owner {owner}"
                                     )
                                 })?;
                         } else {
@@ -228,7 +227,7 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
                         }
                     } else {
                         let resolved_delta: U256 = delta.try_into().with_context(|| {
-                            format!("Negative delta for new ALM position for owner {}", owner)
+                            format!("Negative delta for new ALM position for owner {owner}")
                         })?;
 
                         positions.insert_tokenized_vault_position(

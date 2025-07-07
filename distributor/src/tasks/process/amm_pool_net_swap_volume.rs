@@ -33,10 +33,7 @@ pub async fn process_amm_pool_net_swap_volume_campaign(
     let target_token_usd_price = resolved_token_prices
         .get(&target_token_address)
         .with_context(|| {
-            format!(
-                "Could not get USD price for target token with address {}",
-                target_token_address
-            )
+            format!("Could not get USD price for target token with address {target_token_address}")
         })?;
 
     let amm_subgraph_client =

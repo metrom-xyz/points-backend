@@ -4,13 +4,13 @@ use alloy::primitives::{Bytes, U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::{
-    types::{amm_pool_id::AmmPoolId, updates::FullRangeAmmPoolUpdateEvent, LightBlock},
+    types::{LightBlock, updates::FullRangeAmmPoolUpdateEvent},
     utils::{humanize_i256, humanize_u256},
 };
 
 use crate::{
     distributor::Distributor,
-    subgraphs::gmx_v1::GmxV1SubgraphClient,
+    protocols_subgraph_registry::ProtocolsSubgraphRegistry,
     types::{
         campaign::{Campaign, ProcessedCampaign},
         positions::{
@@ -24,24 +24,22 @@ use crate::{
 use crate::db::Db;
 
 #[allow(clippy::too_many_arguments)]
-pub async fn process_gmx_v1_amm_pool_liquidity_campaign(
+pub async fn process_gmx_v1_liquidity_campaign(
     db: Arc<Db>,
-    amm_subgraph_client: &GmxV1SubgraphClient,
+    protocols_subgraph_registry: Arc<ProtocolsSubgraphRegistry>,
     campaign: &Campaign,
     activation_block: Option<LightBlock>,
     from: NaiveDateTime,
     to: NaiveDateTime,
-    amm_pool_id: AmmPoolId,
+    brand: &String,
 ) -> anyhow::Result<ProcessedCampaign> {
-    let collateral = if let AmmPoolId::Address(address) = amm_pool_id {
-        address
-    } else {
-        anyhow::bail!("No collateral address passed in for GMX v1 campaign")
-    };
+    let gmx_v1_subgraph_client = protocols_subgraph_registry
+        .try_get_gmx_v1(brand)
+        .with_context(|| format!("No GMX v1 subgraph client for brand {brand}"))?;
 
     let mut positions = if let Some(activation_block) = activation_block {
-        let raw_positions = amm_subgraph_client
-            .fetch_positions_at_block(activation_block.number, collateral)
+        let raw_positions = gmx_v1_subgraph_client
+            .fetch_positions_at_block(activation_block.number)
             .await?;
 
         let mut positions = Positions::<BasePosition>::default();
@@ -95,8 +93,8 @@ pub async fn process_gmx_v1_amm_pool_liquidity_campaign(
 
     let mut distributor = Distributor::from_base_positions(campaign, positions, None, false);
 
-    let updates = amm_subgraph_client
-        .fetch_updates_in_range(from, to, collateral)
+    let updates = gmx_v1_subgraph_client
+        .fetch_updates_in_range(from, to)
         .await?;
 
     for update in updates.into_iter() {
@@ -176,8 +174,7 @@ pub async fn process_gmx_v1_amm_pool_liquidity_campaign(
                                 .checked_sub(absolute_delta)
                                 .with_context(|| {
                                     format!(
-                                        "Tried to burn more than allowed on tokenized vault position for owner {}",
-                                        owner
+                                        "Tried to burn more than allowed on tokenized vault position for owner {owner}"
                                     )
                                 })?;
                         } else {
@@ -185,7 +182,7 @@ pub async fn process_gmx_v1_amm_pool_liquidity_campaign(
                         }
                     } else {
                         let resolved_delta: U256 = delta.try_into().with_context(|| {
-                            format!("Negative delta for new ALM position for owner {}", owner)
+                            format!("Negative delta for new ALM position for owner {owner}")
                         })?;
 
                         tokenized_vault.insert_vault_position(
@@ -209,7 +206,9 @@ pub async fn process_gmx_v1_amm_pool_liquidity_campaign(
                     if let Some(position) = tokenized_vault.vault_position_by_owner(&owner) {
                         position.shares -= amount;
                     } else {
-                        return Err(anyhow::anyhow!("No source position owned by {owner} while processing a liquidity transfer event"));
+                        return Err(anyhow::anyhow!(
+                            "No source position owned by {owner} while processing a liquidity transfer event"
+                        ));
                     }
 
                     if let Some(position) = tokenized_vault.vault_position_by_owner(&to) {

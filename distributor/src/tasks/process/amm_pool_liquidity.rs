@@ -1,6 +1,5 @@
 mod concentrated_liquidity;
 mod full_range_liquidity;
-mod gmx_v1_liquidity;
 mod mixed_liquidity;
 
 use std::{collections::HashMap, sync::Arc};
@@ -9,14 +8,13 @@ use alloy::primitives::Address;
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use commons::SupportedAmm;
-use metrom_commons::types::{amm_pool_id::AmmPoolId, LightBlock};
+use metrom_commons::types::{LightBlock, amm_pool_id::AmmPoolId};
 
 use crate::{
     protocols_subgraph_registry::ProtocolsSubgraphRegistry,
     tasks::process::amm_pool_liquidity::{
         concentrated_liquidity::process_concentrated_amm_pool_liquidity_campaign,
         full_range_liquidity::process_full_range_amm_pool_liquidity_campaign,
-        gmx_v1_liquidity::process_gmx_v1_amm_pool_liquidity_campaign,
         mixed_liquidity::process_mixed_amm_pool_liquidity_campaign,
     },
     types::campaign::{Campaign, ProcessedCampaign},
@@ -88,20 +86,6 @@ pub async fn process_amm_pool_liquidity_campaign(
                 pool_id,
                 invert_tokens,
                 weight_target_token,
-            )
-            .await
-        }
-        SupportedAmm::GmxV1 => {
-            process_gmx_v1_amm_pool_liquidity_campaign(
-                db.clone(),
-                protocols_subgraph_registry
-                    .try_get_gmx_v1(dex)
-                    .with_context(|| format!("No mixed subgraph client for dex {dex}"))?,
-                campaign,
-                activation_block,
-                from,
-                to,
-                pool_id,
             )
             .await
         }

@@ -10,7 +10,7 @@ use crate::{
     types::{
         campaign::{
             AmmPoolLiquidityTarget, AmmPoolNetSwapVolumeTarget, Campaign, CampaignTarget,
-            LiquityCollateralTarget, ProcessedCampaign,
+            GmxV1Target, LiquityCollateralTarget, ProcessedCampaign,
         },
         config::CampaignConfig,
         positions::{
@@ -74,12 +74,19 @@ impl Db {
             token_decimals: Vec<i32>,
         }
 
+        struct StoreGmxV1TargetsParams {
+            chain_ids: Vec<i32>,
+            campaign_ids: Vec<i32>,
+            brands: Vec<String>,
+        }
+
         struct StoreParams {
             campaigns: StoreCampaignsParams,
             liquity_v2_debt_targets: StoreBaseTargetsParams,
             liquity_v2_stability_pool_targets: StoreBaseTargetsParams,
             amm_pool_liquidity_targets: StoreAmmPoolLiquidityTargetsParams,
             amm_pool_net_swap_volume_targets: StoreAmmPoolNetSwapVolumeTargetsParams,
+            gmx_v1_targets: StoreGmxV1TargetsParams,
         }
 
         let mut params = StoreParams {
@@ -118,6 +125,11 @@ impl Db {
                 dexes: vec![],
                 token_addresses: vec![],
                 token_decimals: vec![],
+            },
+            gmx_v1_targets: StoreGmxV1TargetsParams {
+                chain_ids: vec![],
+                campaign_ids: vec![],
+                brands: vec![],
             },
         };
 
@@ -213,6 +225,11 @@ impl Db {
                         .amm_pool_net_swap_volume_targets
                         .token_decimals
                         .push(target.token_decimals);
+                }
+                CampaignTarget::GmxV1Liquidity(target) => {
+                    params.gmx_v1_targets.chain_ids.push(chain_id);
+                    params.gmx_v1_targets.campaign_ids.push(campaign.id);
+                    params.gmx_v1_targets.brands.push(target.brand);
                 }
             }
         }
@@ -348,6 +365,22 @@ impl Db {
             .context("Could not store AMM pool net swap volume targets")?;
 
         transaction
+            .execute(
+                "INSERT INTO gmx_v1_liquidity_targets(chain_id, campaign_id, brand)
+                SELECT chain_id, id, brand
+                FROM UNNEST($1::INTEGER[], $2::INTEGER[], $3::VARCHAR[])
+                AS t(chain_id, id, brand)
+                ON CONFLICT (chain_id, campaign_id) DO NOTHING",
+                &[
+                    &params.gmx_v1_targets.chain_ids,
+                    &params.gmx_v1_targets.campaign_ids,
+                    &params.gmx_v1_targets.brands,
+                ],
+            )
+            .await
+            .context("Could not store GMX v1 liquidity targets")?;
+
+        transaction
             .commit()
             .await
             .context("Could not commit transaction")?;
@@ -385,7 +418,8 @@ impl Db {
                     ansvt.amm AS amm_net_swap_volume_target_amm,
                     ansvt.dex AS amm_net_swap_volume_target_dex,
                     ansvt.token_address AS amm_net_swap_volume_target_token_address,
-                    ansvt.token_decimals AS amm_net_swap_volume_target_token_decimals
+                    ansvt.token_decimals AS amm_net_swap_volume_target_token_decimals,
+                    gv1lt.brand AS gmx_v1_liquidity_target_brand
                 FROM campaigns c
                     LEFT JOIN liquity_v2_debt_targets lv2dt ON c.id = lv2dt.campaign_id
                         AND c.chain_id = lv2dt.chain_id
@@ -395,6 +429,8 @@ impl Db {
                         AND c.chain_id = alt.chain_id
                     LEFT JOIN amm_pool_net_swap_volume_targets ansvt ON c.id = ansvt.campaign_id
                         AND c.chain_id = ansvt.chain_id
+                    LEFT JOIN gmx_v1_liquidity_targets gv1lt ON c.id = gv1lt.campaign_id
+                        AND c.chain_id = gv1lt.chain_id
                 WHERE c.chain_id = $1
                     AND c.from <= $2
                     AND (c.updated_at IS NULL OR c.updated_at < c.to)",
@@ -442,6 +478,10 @@ impl Db {
                     token_address: Address(target_token_address),
                     token_decimals: row.try_get("amm_net_swap_volume_target_token_decimals")?,
                 })
+            } else if let Some(brand) =
+                row.try_get::<_, Option<String>>("gmx_v1_liquidity_target_brand")?
+            {
+                CampaignTarget::GmxV1Liquidity(GmxV1Target { brand })
             } else {
                 anyhow::bail!("No target for campaigns with id {id}");
             };

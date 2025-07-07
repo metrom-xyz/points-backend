@@ -8,11 +8,11 @@ use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
     subgraphs::{
         amms::{
-            croc::CrocSubgraphClient, curve::CurveSubgraphClient,
-            curve_swaps::CurveSwapsSubgraphClient, nuri::NuriSubgraphClient,
-            uniswap_v3::UniswapV3SubgraphClient, velodrome::VelodromeSubgraphClient,
             ConcentratedLiquidityAmmSubgraphClientExt, FullRangeLiquidityAmmSubgraphClientExt,
-            MixedLiquidityAmmSubgraphClientExt, SwapsAmmSubgraphClient,
+            MixedLiquidityAmmSubgraphClientExt, SwapsAmmSubgraphClient, croc::CrocSubgraphClient,
+            curve::CurveSubgraphClient, curve_swaps::CurveSwapsSubgraphClient,
+            nuri::NuriSubgraphClient, uniswap_v3::UniswapV3SubgraphClient,
+            velodrome::VelodromeSubgraphClient,
         },
         gmx_v1::GmxV1SubgraphClient,
     },
@@ -69,10 +69,6 @@ impl ProtocolsSubgraphRegistry {
                     Box::new(VelodromeSubgraphClient::new(dex, url.clone())?),
                 );
             }
-            SupportedAmm::GmxV1 => {
-                self.gmx_v1s
-                    .insert(dex.clone(), GmxV1SubgraphClient::new(dex, url.clone())?);
-            }
         };
 
         Ok(())
@@ -114,6 +110,15 @@ impl ProtocolsSubgraphRegistry {
                 SUBGRAPH_MAX_RPS,
                 SUBGRAPH_PAGE_SIZE,
             )?,
+        );
+
+        Ok(())
+    }
+
+    pub fn add_gmx_v1(&mut self, brand: String, subgraph_url: String) -> anyhow::Result<()> {
+        self.gmx_v1s.insert(
+            brand.clone(),
+            GmxV1SubgraphClient::new(brand, subgraph_url)?,
         );
 
         Ok(())
@@ -172,10 +177,10 @@ impl ProtocolsSubgraphRegistry {
             .with_context(|| format!("No Liquity v2 brand {brand} in the registry"))
     }
 
-    pub fn try_get_gmx_v1(&self, dex: &String) -> anyhow::Result<&GmxV1SubgraphClient> {
+    pub fn try_get_gmx_v1(&self, brand: &String) -> anyhow::Result<&GmxV1SubgraphClient> {
         self.gmx_v1s
-            .get(dex)
-            .with_context(|| format!("No mixed liquidity dex {dex} in the registry"))
+            .get(brand)
+            .with_context(|| format!("No mixed liquidity dex {brand} in the registry"))
     }
 
     // tests-related functions

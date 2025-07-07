@@ -36,6 +36,11 @@ pub struct AmmPoolNetSwapVolumeTarget {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct GmxV1Target {
+    pub brand: String,
+}
+
+#[derive(Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 #[serde(tag = "type")]
 pub enum CampaignTarget {
@@ -43,6 +48,7 @@ pub enum CampaignTarget {
     LiquityV2StabilityPool(LiquityCollateralTarget),
     AmmPoolLiquidity(AmmPoolLiquidityTarget),
     AmmPoolNetSwapVolume(AmmPoolNetSwapVolumeTarget),
+    GmxV1Liquidity(GmxV1Target),
 }
 
 #[derive(Debug)]

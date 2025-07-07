@@ -1,6 +1,7 @@
 pub mod amm_pool_liquidity;
 pub mod amm_pool_net_swap_volume;
 pub mod base;
+pub mod gmx_v1_liquidity;
 
 #[cfg(test)]
 mod test {

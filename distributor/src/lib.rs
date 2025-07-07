@@ -10,9 +10,9 @@ mod utils;
 use std::{process, sync::Arc};
 
 use constants::RESOLVER_TIMEOUT;
-use futures::{stream::FuturesUnordered, FutureExt, StreamExt};
+use futures::{FutureExt, StreamExt, stream::FuturesUnordered};
 use metrom_commons::{
-    clients::defillama::{DefiLlamaClient, DEFILLAMA_COINS_API_URL},
+    clients::defillama::{DEFILLAMA_COINS_API_URL, DefiLlamaClient},
     cron_scheduler::CronScheduler,
 };
 use metrom_resolver_client::ResolverClient;
@@ -84,6 +84,16 @@ pub async fn start() {
                     }
                 }
             }
+        }
+
+        for (brand, subgraph_url) in chain_config.protocols.gmx_v1s.into_iter() {
+            protocols_subgraph_registry
+                .add_gmx_v1(brand.clone(), subgraph_url)
+                .unwrap_or_else(|err| {
+                    panic!(
+                        "Could not add GMX v1 protocol {brand} with to subgraph registry: {err:?}"
+                    )
+                });
         }
 
         let stored = db
