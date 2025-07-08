@@ -118,7 +118,12 @@ pub async fn process_gmx_v1_liquidity_campaign(
                         )?;
                     }
                     None => {
-                        let resolved_delta: U256 = delta.try_into().context("Negative removal")?;
+                        let resolved_delta: U256 = delta.try_into().with_context(|| {
+                            format!("Negative removal for liquidity change event for owner {} at timestamp {}",
+                                position_id,
+                                update.timestamp
+                            )
+                        })?;
                         let resolved_delta = humanize_u256(resolved_delta, 18)?;
 
                         positions.insert_base_position(BasePosition {
@@ -139,14 +144,13 @@ pub async fn process_gmx_v1_liquidity_campaign(
 
                     position.weight -= amount;
 
-                    let position_id = position.id.clone();
                     let tokenized_vault_id = position.tokenized_vault_id.clone();
 
                     let to_bytes: Bytes = to.0.into();
                     match positions.base_position_by_id(&to_bytes) {
                         None => {
                             positions.insert_base_position(BasePosition {
-                                id: position_id,
+                                id: to_bytes,
                                 last_accrued_at: campaign.from,
                                 minimum_weight: amount,
                                 weight: amount,
