@@ -20,6 +20,8 @@ pub enum PointsSource {
     LiquityV2StabilityPool { collateral_address: UtoipaAddress },
     #[serde(rename_all = "camelCase")]
     AmmPoolLiquidity { pool_id: UtoipaAmmPoolId },
+    #[serde(rename_all = "camelCase")]
+    GmxV1Liquidity { brand: String },
 }
 
 #[derive(Serialize, ToSchema)]
@@ -72,17 +74,20 @@ impl Db {
                     SUM(amount) AS points,
                     lv2dt.collateral_address AS liquity_v2_debt_collateral_address,
                     lv2st.collateral_address AS liquity_v2_stability_pool_collateral_address,
-                    alt.pool_id AS amm_pool_id
+                    alt.pool_id AS amm_pool_id,
+                    gv1lt.brand AS gmx_v1_liquidity_target_brand
                 FROM campaigns c
                     JOIN distributions d ON c.chain_id = d.chain_id AND c.id = d.campaign_id
                     LEFT JOIN liquity_v2_debt_targets lv2dt ON c.chain_id = lv2dt.chain_id AND c.id = lv2dt.campaign_id
                     LEFT JOIN liquity_v2_stability_pool_targets lv2st ON c.chain_id = lv2st.chain_id AND c.id = lv2st.campaign_id
                     LEFT JOIN amm_pool_liquidity_targets alt ON c.chain_id = alt.chain_id AND c.id = alt.campaign_id
+                    LEFT JOIN gmx_v1_liquidity_targets gv1lt ON c.chain_id = gv1lt.chain_id AND c.id = gv1lt.campaign_id
                 WHERE c.brand = $1 AND d.account = $2
                 GROUP BY
                     lv2dt.collateral_address,
                     lv2st.collateral_address,
-                    alt.pool_id",
+                    alt.pool_id,
+                    gv1lt.brand",
                 &[(&brand, Type::VARCHAR), (&user.0, Type::BYTEA)],
             )
             .await
@@ -106,6 +111,10 @@ impl Db {
                 PointsSource::AmmPoolLiquidity {
                     pool_id: UtoipaAmmPoolId(pool_id),
                 }
+            } else if let Some(brand) =
+                row.try_get::<_, Option<String>>("gmx_v1_liquidity_target_brand")?
+            {
+                PointsSource::GmxV1Liquidity { brand }
             } else {
                 anyhow::bail!("No source available ");
             };
