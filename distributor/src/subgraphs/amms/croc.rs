@@ -4,12 +4,13 @@ use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
     clients::subgraph::{SubgraphClient, SubgraphClientError},
     subgraphs::{
+        SerdeAddress, SerdeU256,
         amms::{
-            croc::CrocSubgraphClient as CommonsCrocSubgraphClient, ActiveTick,
-            ActiveTickAndLiquidityInRange, AmmSubgraphClient, ConcentratedLiquidityPoolState,
-            ConcentratedLiquidityProcessingAmmSubgraphClient, Tick, TicksAmmSubgraphClient,
+            ActiveTick, ActiveTickAndLiquidityInRange, AmmSubgraphClient,
+            ConcentratedLiquidityPoolState, ConcentratedLiquidityProcessingAmmSubgraphClient, Tick,
+            TicksAmmSubgraphClient, croc::CrocSubgraphClient as CommonsCrocSubgraphClient,
         },
-        croc_amm_subgraph_schema as schema, SerdeAddress, SerdeU256,
+        croc_amm_subgraph_schema as schema,
     },
     types::{
         amm_pool_id::AmmPoolId,
@@ -17,6 +18,7 @@ use metrom_commons::{
         updates::{ConcentratedAmmPoolUpdateEvent, Update},
     },
 };
+use tracing::Instrument;
 
 use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
@@ -97,7 +99,10 @@ impl TicksAmmSubgraphClient for CrocSubgraphClient {
     }
 
     async fn fetch_pool_active_tick(&self, pool_id: AmmPoolId) -> anyhow::Result<ActiveTick> {
-        self.0.fetch_pool_active_tick(pool_id).await
+        self.0
+            .fetch_pool_active_tick(pool_id)
+            .in_current_span()
+            .await
     }
 
     async fn fetch_pool_ticks_in_range(
@@ -108,6 +113,7 @@ impl TicksAmmSubgraphClient for CrocSubgraphClient {
     ) -> anyhow::Result<Vec<Tick>> {
         self.0
             .fetch_pool_ticks_in_range(pool_id, lower_idx, upper_idx)
+            .in_current_span()
             .await
     }
 
@@ -119,6 +125,7 @@ impl TicksAmmSubgraphClient for CrocSubgraphClient {
     ) -> anyhow::Result<ActiveTickAndLiquidityInRange> {
         self.0
             .fetch_active_tick_and_liquidity_in_range(pool_id, lower_idx, upper_idx)
+            .in_current_span()
             .await
     }
 }
@@ -132,6 +139,7 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for CrocSubgraphClient {
     ) -> anyhow::Result<ConcentratedAmmPoolLiquidityPositions> {
         self.0
             .fetch_initial_campaign_positions(block_number, pool_id)
+            .in_current_span()
             .await
     }
 
@@ -141,7 +149,10 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for CrocSubgraphClient {
         from: NaiveDateTime,
         to: NaiveDateTime,
     ) -> anyhow::Result<Vec<Update<ConcentratedAmmPoolUpdateEvent>>> {
-        self.0.fetch_pool_updates_in_range(pool_id, from, to).await
+        self.0
+            .fetch_pool_updates_in_range(pool_id, from, to)
+            .in_current_span()
+            .await
     }
 }
 
@@ -168,6 +179,7 @@ impl ConcentratedLiquidityAmmSubgraphClientExt for CrocSubgraphClient {
                     block: block_number as i32,
                 },
             ))
+            .in_current_span()
             .await?
             .pool
             .with_context(|| {

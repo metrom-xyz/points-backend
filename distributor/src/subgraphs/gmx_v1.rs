@@ -7,6 +7,7 @@ use metrom_commons::{
         updates::{FullRangeAmmPoolUpdateEvent, Update},
     },
 };
+use tracing::Instrument;
 
 use crate::constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT};
 
@@ -31,7 +32,10 @@ impl GmxV1SubgraphClient {
         &self,
         block_number: i64,
     ) -> anyhow::Result<BaseWeightedPositions> {
-        self.inner.fetch_positions_at_block(block_number).await
+        self.inner
+            .fetch_positions_at_block(block_number)
+            .in_current_span()
+            .await
     }
 
     pub async fn fetch_updates_in_range(
@@ -39,7 +43,10 @@ impl GmxV1SubgraphClient {
         from: NaiveDateTime,
         to: NaiveDateTime,
     ) -> anyhow::Result<Vec<Update<FullRangeAmmPoolUpdateEvent>>> {
-        self.inner.fetch_updates_in_range(from, to).await
+        self.inner
+            .fetch_updates_in_range(from, to)
+            .in_current_span()
+            .await
     }
 }
 

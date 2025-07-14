@@ -7,6 +7,7 @@ use metrom_commons::{
     types::{LightBlock, updates::FullRangeAmmPoolUpdateEvent},
     utils::{humanize_i256, humanize_u256},
 };
+use tracing::Instrument;
 
 use crate::{
     distributor::Distributor,
@@ -40,6 +41,7 @@ pub async fn process_gmx_v1_liquidity_campaign(
     let mut positions = if let Some(activation_block) = activation_block {
         let raw_positions = gmx_v1_subgraph_client
             .fetch_positions_at_block(activation_block.number)
+            .in_current_span()
             .await?;
 
         let mut positions = Positions::<BasePosition>::default();
@@ -86,6 +88,7 @@ pub async fn process_gmx_v1_liquidity_campaign(
         positions
     } else {
         db.get_campaign_base_positions(campaign.chain_id, campaign.id)
+            .in_current_span()
             .await?
     };
 
@@ -95,6 +98,7 @@ pub async fn process_gmx_v1_liquidity_campaign(
 
     let updates = gmx_v1_subgraph_client
         .fetch_updates_in_range(from, to)
+        .in_current_span()
         .await?;
 
     for update in updates.into_iter() {

@@ -13,7 +13,7 @@ use crate::{
         },
     },
     utils::{
-        scale_points, ConcentratedAmmPoolPositionWeightData, FullRangeAmmPoolPositionWeightData,
+        ConcentratedAmmPoolPositionWeightData, FullRangeAmmPoolPositionWeightData, scale_points,
     },
 };
 

@@ -17,6 +17,7 @@ use metrom_commons::{
 };
 use metrom_resolver_client::ResolverClient;
 use protocols_subgraph_registry::ProtocolsSubgraphRegistry;
+use tracing::{Instrument, error_span};
 
 use crate::{
     tasks::UpdateCampaignsParams,
@@ -115,16 +116,21 @@ pub async fn start() {
                 },
                 |_, params| {
                     async move {
-                        if let Err(err) = tasks::update_campaigns_in_chain_for_brand(params).await {
+                        if let Err(err) = tasks::update_campaigns_in_chain_for_brand(params)
+                            .in_current_span()
+                            .await
+                        {
                             tracing::error!(
                                 "An error occurred while executing a campaigns update task: {err:?}"
                             )
                         }
                     }
+                    .in_current_span()
                     .boxed()
                 },
             )
-            .expect("Could not setup cron-scheduled campaigns update task"),
+            .expect("Could not setup cron-scheduled campaigns update task")
+            .instrument(error_span!("update-campaigns", chain = chain_id)),
         )
     }
 

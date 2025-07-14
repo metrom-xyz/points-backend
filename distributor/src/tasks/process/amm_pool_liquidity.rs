@@ -9,6 +9,7 @@ use anyhow::Context;
 use chrono::NaiveDateTime;
 use commons::SupportedAmm;
 use metrom_commons::types::{LightBlock, amm_pool_id::AmmPoolId};
+use tracing::Instrument;
 
 use crate::{
     protocols_subgraph_registry::ProtocolsSubgraphRegistry,
@@ -54,6 +55,7 @@ pub async fn process_amm_pool_liquidity_campaign(
                 invert_tokens,
                 weight_target_token,
             )
+            .in_current_span()
             .await
         }
         SupportedAmm::Curve => {
@@ -70,6 +72,7 @@ pub async fn process_amm_pool_liquidity_campaign(
                 pool_id,
                 weight_target_token,
             )
+            .in_current_span()
             .await
         }
         SupportedAmm::Nuri | SupportedAmm::Velodrome => {
@@ -87,6 +90,7 @@ pub async fn process_amm_pool_liquidity_campaign(
                 invert_tokens,
                 weight_target_token,
             )
+            .in_current_span()
             .await
         }
     }
@@ -265,7 +269,7 @@ mod test {
                 pool_id,
                 invert_tokens,
                 weight_target_token
-            )
+            ).in_current_span()
             .await
             .unwrap();
 

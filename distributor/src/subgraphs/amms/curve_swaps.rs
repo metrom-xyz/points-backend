@@ -3,13 +3,13 @@ use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
     clients::subgraph::{SubgraphClient, SubgraphClientError},
-    subgraphs::{amms::AmmSubgraphClient, SerdeAddress, SerdeBytes, SerdeI256, SerdeU256},
+    subgraphs::{SerdeAddress, SerdeBytes, SerdeI256, SerdeU256, amms::AmmSubgraphClient},
     utils::{humanize_i256, u256_to_naive_date_time},
 };
 
 use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
-    subgraphs::{curve_swaps_subgraph_schema as schema, SortableUpdate},
+    subgraphs::{SortableUpdate, curve_swaps_subgraph_schema as schema},
     types::updates::AmmPoolSwap,
 };
 

@@ -10,6 +10,7 @@ use metrom_commons::{
         updates::{LiquityV2MintedDebtUpdateEvent, LiquityV2StabilityPoolUpdateEvent, Update},
     },
 };
+use tracing::Instrument;
 
 use crate::types::config::LiquidityLandConfig;
 
@@ -44,6 +45,7 @@ impl LiquityV2SubgraphClient {
     ) -> anyhow::Result<BaseWeightedPositions> {
         self.inner
             .fetch_minted_debt_positions_at_block(block_number, collateral)
+            .in_current_span()
             .await
     }
 
@@ -55,6 +57,7 @@ impl LiquityV2SubgraphClient {
     ) -> anyhow::Result<Vec<Update<LiquityV2MintedDebtUpdateEvent>>> {
         self.inner
             .fetch_minted_debt_updates_in_range(from, to, collateral)
+            .in_current_span()
             .await
     }
 
@@ -65,6 +68,7 @@ impl LiquityV2SubgraphClient {
     ) -> anyhow::Result<BaseWeightedPositions> {
         self.inner
             .fetch_stability_pool_positions_at_block(block_number, collateral)
+            .in_current_span()
             .await
     }
 
@@ -76,6 +80,7 @@ impl LiquityV2SubgraphClient {
     ) -> anyhow::Result<Vec<Update<LiquityV2StabilityPoolUpdateEvent>>> {
         self.inner
             .fetch_stability_pool_updates_in_range(from, to, collateral)
+            .in_current_span()
             .await
     }
 }

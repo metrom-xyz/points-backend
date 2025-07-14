@@ -4,11 +4,12 @@ use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
     clients::subgraph::{SubgraphClient, SubgraphClientError},
     subgraphs::{
+        SerdeAddress, SerdeU256,
         amms::{
-            curve::CurveSubgraphClient as CommonsCurveSubgraphClient, AmmSubgraphClient,
-            FullRangeLiquidityProcessingAmmSubgraphClient,
+            AmmSubgraphClient, FullRangeLiquidityProcessingAmmSubgraphClient,
+            curve::CurveSubgraphClient as CommonsCurveSubgraphClient,
         },
-        curve_amm_subgraph_schema as schema, SerdeAddress, SerdeU256,
+        curve_amm_subgraph_schema as schema,
     },
     types::{
         amm_pool_id::AmmPoolId,
@@ -17,6 +18,7 @@ use metrom_commons::{
     },
     utils::humanize_u256,
 };
+use tracing::Instrument;
 
 use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
@@ -91,6 +93,7 @@ impl FullRangeLiquidityProcessingAmmSubgraphClient for CurveSubgraphClient {
     ) -> anyhow::Result<BaseWeightedPositions> {
         self.0
             .fetch_initial_campaign_positions(block_number, pool_id)
+            .in_current_span()
             .await
     }
 
@@ -100,7 +103,10 @@ impl FullRangeLiquidityProcessingAmmSubgraphClient for CurveSubgraphClient {
         from: NaiveDateTime,
         to: NaiveDateTime,
     ) -> anyhow::Result<Vec<Update<FullRangeAmmPoolUpdateEvent>>> {
-        self.0.fetch_pool_updates_in_range(pool_id, from, to).await
+        self.0
+            .fetch_pool_updates_in_range(pool_id, from, to)
+            .in_current_span()
+            .await
     }
 }
 
@@ -127,6 +133,7 @@ impl FullRangeLiquidityAmmSubgraphClientExt for CurveSubgraphClient {
                     block: block_number as i32,
                 },
             ))
+            .in_current_span()
             .await?
             .pool
             .with_context(|| {

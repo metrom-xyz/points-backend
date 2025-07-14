@@ -4,21 +4,23 @@ use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
     clients::subgraph::{SubgraphClient, SubgraphClientError},
     subgraphs::{
+        SerdeAddress, SerdeU256,
         amms::{
-            velodrome::VelodromeSubgraphClient as CommonsVelodromeSubgraphClient, ActiveTick,
-            ActiveTickAndLiquidityInRange, AmmSubgraphClient, ConcentratedLiquidityPoolState,
-            ConcentratedLiquidityProcessingAmmSubgraphClient,
+            ActiveTick, ActiveTickAndLiquidityInRange, AmmSubgraphClient,
+            ConcentratedLiquidityPoolState, ConcentratedLiquidityProcessingAmmSubgraphClient,
             FullRangeLiquidityProcessingAmmSubgraphClient, Tick, TicksAmmSubgraphClient,
+            velodrome::VelodromeSubgraphClient as CommonsVelodromeSubgraphClient,
         },
-        velodrome_amm_subgraph_schema as schema, SerdeAddress, SerdeU256,
+        velodrome_amm_subgraph_schema as schema,
     },
     types::{
         amm_pool_id::AmmPoolId,
-        positions::{ConcentratedAmmPoolLiquidityPositions, BaseWeightedPositions},
+        positions::{BaseWeightedPositions, ConcentratedAmmPoolLiquidityPositions},
         updates::{ConcentratedAmmPoolUpdateEvent, FullRangeAmmPoolUpdateEvent, Update},
     },
     utils::humanize_u256,
 };
+use tracing::Instrument;
 
 use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
@@ -135,11 +137,15 @@ impl TicksAmmSubgraphClient for VelodromeSubgraphClient {
     ) -> anyhow::Result<ConcentratedLiquidityPoolState> {
         self.0
             .fetch_pool_state_at_block(block_number, pool_id)
+            .in_current_span()
             .await
     }
 
     async fn fetch_pool_active_tick(&self, pool_id: AmmPoolId) -> anyhow::Result<ActiveTick> {
-        self.0.fetch_pool_active_tick(pool_id).await
+        self.0
+            .fetch_pool_active_tick(pool_id)
+            .in_current_span()
+            .await
     }
 
     async fn fetch_pool_ticks_in_range(
@@ -150,6 +156,7 @@ impl TicksAmmSubgraphClient for VelodromeSubgraphClient {
     ) -> anyhow::Result<Vec<Tick>> {
         self.0
             .fetch_pool_ticks_in_range(pool_id, lower_idx, upper_idx)
+            .in_current_span()
             .await
     }
 
@@ -161,6 +168,7 @@ impl TicksAmmSubgraphClient for VelodromeSubgraphClient {
     ) -> anyhow::Result<ActiveTickAndLiquidityInRange> {
         self.0
             .fetch_active_tick_and_liquidity_in_range(pool_id, lower_idx, upper_idx)
+            .in_current_span()
             .await
     }
 }
@@ -176,7 +184,7 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for VelodromeSubgraphClien
             &self.0,
             block_number,
             pool_id,
-        )
+        ).in_current_span()
         .await
     }
 
@@ -191,7 +199,7 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for VelodromeSubgraphClien
             pool_id,
             from,
             to
-        )
+        ).in_current_span()
         .await
     }
 }
@@ -214,6 +222,7 @@ impl ConcentratedLiquidityAmmSubgraphClientExt for VelodromeSubgraphClient {
                     block: block_number as i32,
                 },
             ))
+            .in_current_span()
             .await?
             .concentrated_pool
             .with_context(|| format!("No concentrated pool with id {pool_id}"))?;
@@ -251,6 +260,7 @@ impl FullRangeLiquidityAmmSubgraphClientExt for VelodromeSubgraphClient {
                     block: block_number as i32,
                 },
             ))
+            .in_current_span()
             .await?
             .full_range_pool
             .with_context(|| format!("No full range pool with id {pool_id}"))?;
@@ -288,7 +298,7 @@ impl FullRangeLiquidityProcessingAmmSubgraphClient for VelodromeSubgraphClient {
             &self.0,
             block_number,
             pool_id,
-        )
+        ).in_current_span()
         .await
     }
 
@@ -303,7 +313,7 @@ impl FullRangeLiquidityProcessingAmmSubgraphClient for VelodromeSubgraphClient {
             pool_id,
             from,
             to
-        )
+        ).in_current_span()
         .await
     }
 }
@@ -329,6 +339,7 @@ impl MixedLiquidityAmmSubgraphClientExt for VelodromeSubgraphClient {
                     block: block_number as i32,
                 },
             ))
+            .in_current_span()
             .await?;
 
         if let Some(concentrated_pool) = concentrated_pool {

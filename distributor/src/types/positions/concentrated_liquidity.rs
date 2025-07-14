@@ -4,7 +4,7 @@ use chrono::NaiveDateTime;
 
 use crate::{
     types::positions::{BasePosition, Position, TokenizedVaultUnderlyingPosition},
-    utils::{concentrated_amm_pool_position_weight, ConcentratedAmmPoolPositionWeightData},
+    utils::{ConcentratedAmmPoolPositionWeightData, concentrated_amm_pool_position_weight},
 };
 
 #[derive(Debug)]

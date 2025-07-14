@@ -4,9 +4,10 @@ use alloy::primitives::{Address, U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::types::{
-    amm_pool_id::AmmPoolId, updates::ConcentratedAmmPoolUpdateEvent, LightBlock,
+    LightBlock, amm_pool_id::AmmPoolId, updates::ConcentratedAmmPoolUpdateEvent,
 };
 use tokio::try_join;
+use tracing::Instrument;
 
 use crate::{
     distributor::Distributor,
@@ -110,6 +111,7 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
             campaign.chain_id,
             campaign.id,
         )
+        .in_current_span()
         .await?
         .with_context(|| {
             format!(
@@ -137,6 +139,7 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
         data,
         positions,
     )
+    .in_current_span()
     .await
 }
 
@@ -155,6 +158,7 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
 
     let updates = amm_subgraph_client
         .fetch_pool_updates_in_range(pool_id, from, to)
+        .in_current_span()
         .await?;
 
     for update in updates.into_iter() {
@@ -251,7 +255,9 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
                     if let Some(position) = tokenized_vault.vault_position_by_owner(&owner) {
                         position.shares -= amount;
                     } else {
-                        return Err(anyhow::anyhow!("No source position owned by {owner} while processing a liquidity transfer event"));
+                        return Err(anyhow::anyhow!(
+                            "No source position owned by {owner} while processing a liquidity transfer event"
+                        ));
                     }
 
                     if let Some(position) = tokenized_vault.vault_position_by_owner(&to) {

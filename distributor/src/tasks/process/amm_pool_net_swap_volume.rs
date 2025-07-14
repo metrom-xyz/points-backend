@@ -3,6 +3,7 @@ use std::{collections::HashMap, sync::Arc};
 use alloy::primitives::Address;
 use anyhow::Context;
 use chrono::NaiveDateTime;
+use tracing::Instrument;
 
 use crate::{
     distributor::Distributor,
@@ -42,6 +43,7 @@ pub async fn process_amm_pool_net_swap_volume_campaign(
     let mut distributor = Distributor::from_base_positions(
         campaign,
         db.get_campaign_base_positions(campaign.chain_id, campaign.id)
+            .in_current_span()
             .await?,
         None,
         true,
@@ -49,6 +51,7 @@ pub async fn process_amm_pool_net_swap_volume_campaign(
 
     let swaps = amm_subgraph_client
         .fetch_swaps_in_range(from, to, target_token_decimals)
+        .in_current_span()
         .await?;
 
     for swap in swaps.into_iter() {
@@ -197,6 +200,7 @@ mod test {
                 $campaign_target_token_address,
                 18
             )
+            .in_current_span()
             .await
             .unwrap();
 

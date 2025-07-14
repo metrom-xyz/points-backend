@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use alloy::primitives::{address, Address, U256};
+use alloy::primitives::{Address, U256, address};
 
 // misc (units etc)
 

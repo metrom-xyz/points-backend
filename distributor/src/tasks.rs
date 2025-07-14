@@ -14,6 +14,7 @@ use process::{
     base::process_base_campaign,
 };
 use tokio::task::JoinSet;
+use tracing::Instrument;
 
 use crate::{
     distributor::Booster,
@@ -42,6 +43,7 @@ pub async fn update_campaigns_in_chain_for_brand(
     let latest_valid_block = params
         .resolver
         .resolve_latest_safe_block(params.chain_id)
+        .in_current_span()
         .await
         .with_context(|| {
             format!(
@@ -53,6 +55,7 @@ pub async fn update_campaigns_in_chain_for_brand(
     let processable_campaigns = params
         .db
         .get_processable_campaigns(params.chain_id, &latest_valid_block.timestamp)
+        .in_current_span()
         .await
         .with_context(|| {
             format!(
@@ -73,10 +76,14 @@ pub async fn update_campaigns_in_chain_for_brand(
         params.defillama_ids.clone(),
         params.defillama_client.clone(),
     )
+    .in_current_span()
     .await?;
 
     let liquidity_land_boosters =
-        fetch_liquidity_land_boosters(params.protocols_subgraph_registry.clone()).await?;
+        fetch_liquidity_land_boosters(params.protocols_subgraph_registry.clone())
+            .in_current_span()
+            .in_current_span()
+            .await?;
 
     let mut join_set = JoinSet::new();
     for campaign in processable_campaigns.into_iter() {
@@ -91,7 +98,7 @@ pub async fn update_campaigns_in_chain_for_brand(
         ));
     }
 
-    while let Some(join_result) = join_set.join_next().await {
+    while let Some(join_result) = join_set.join_next().in_current_span().await {
         match join_result {
             Err(err) => {
                 tracing::error!("An error occurred while joining a campaign update task: {err:?}");
@@ -121,6 +128,7 @@ async fn update_campaign(
     let activation_block = if campaign.updated_at.is_none() {
         Some(
             activate_campaign(resolver.clone(), &mut campaign)
+                .in_current_span()
                 .await
                 .with_context(|| format!("Could not activate campaign with id {}", campaign.id))?,
         )
@@ -153,6 +161,7 @@ async fn update_campaign(
             to,
             target,
         )
+        .in_current_span()
         .await
         .with_context(|| format!("Could not process base campaign with id {}", campaign.id))?,
         CampaignTarget::AmmPoolLiquidity(ref target) => process_amm_pool_liquidity_campaign(
@@ -169,6 +178,7 @@ async fn update_campaign(
             target.invert_tokens,
             target.weight_target_token,
         )
+        .in_current_span()
         .await
         .with_context(|| {
             format!(
@@ -187,6 +197,7 @@ async fn update_campaign(
                 target.token_address,
                 target.token_decimals,
             )
+            .in_current_span()
             .await
             .with_context(|| {
                 format!(
@@ -204,6 +215,7 @@ async fn update_campaign(
             to,
             &target.brand,
         )
+        .in_current_span()
         .await
         .with_context(|| {
             format!(
@@ -216,6 +228,7 @@ async fn update_campaign(
     campaign.updated_at = Some(to);
 
     db.save_processed_campaign(campaign, processed_campaign)
+        .in_current_span()
         .await
 }
 
@@ -234,6 +247,7 @@ async fn fetch_token_prices(
     let mut resolved_token_prices = HashMap::new();
     for (id, usd_price) in defillama_client
         .fetch_prices(resolved_defillama_ids.keys().cloned().collect())
+        .in_current_span()
         .await
         .context("Could not fetch token USD prices from DefiLlama")?
         .into_iter()
@@ -260,11 +274,13 @@ async fn fetch_liquidity_land_boosters(
             let endpoint = liquidity_land_config.endpoint;
 
             let response: Vec<LiquidityLandPosition> = reqwest::get(endpoint.clone())
+                .in_current_span()
                 .await
                 .with_context(|| {
                     format!("Could not fetch Liquidity Land positions from endpoint {endpoint}")
                 })?
                 .json()
+                .in_current_span()
                 .await
                 .with_context(|| {
                     format!(
@@ -294,6 +310,7 @@ async fn activate_campaign(
 ) -> anyhow::Result<LightBlock> {
     let activation_block = resolver
         .resolve_block_at(campaign.chain_id, campaign.from)
+        .in_current_span()
         .await?;
     campaign.updated_at = Some(campaign.from);
     Ok(activation_block)

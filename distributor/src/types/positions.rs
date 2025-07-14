@@ -280,7 +280,10 @@ impl<U: TokenizedVaultUnderlyingPosition> Positions<U> {
                 vault_id,
             );
         } else {
-            anyhow::bail!("Tried to add a tokenized vault position for a non-registered tokenized vault with id {}", vault_id)
+            anyhow::bail!(
+                "Tried to add a tokenized vault position for a non-registered tokenized vault with id {}",
+                vault_id
+            )
         }
 
         Ok(())

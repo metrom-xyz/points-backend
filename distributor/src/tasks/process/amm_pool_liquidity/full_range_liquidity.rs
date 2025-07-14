@@ -4,9 +4,10 @@ use alloy::primitives::{Address, Bytes, U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::types::{
-    amm_pool_id::AmmPoolId, updates::FullRangeAmmPoolUpdateEvent, LightBlock,
+    LightBlock, amm_pool_id::AmmPoolId, updates::FullRangeAmmPoolUpdateEvent,
 };
 use tokio::try_join;
+use tracing::Instrument;
 
 use crate::{
     distributor::Distributor,
@@ -18,7 +19,7 @@ use crate::{
             Positions,
         },
     },
-    utils::{full_range_amm_pool_position_weight, FullRangeAmmPoolPositionWeightData},
+    utils::{FullRangeAmmPoolPositionWeightData, full_range_amm_pool_position_weight},
 };
 
 #[cfg_attr(test, mockall_double::double)]
@@ -91,7 +92,7 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
 
         (data, positions)
     } else {
-        let (amm_pool, positions) = db.get_campaign_full_range_liquidity_amm_pool_and_positions(campaign.chain_id, campaign.id)
+        let (amm_pool, positions) = db.get_campaign_full_range_liquidity_amm_pool_and_positions(campaign.chain_id, campaign.id).in_current_span()
             .await?.with_context(|| format!("No full range AMM pool and positions for campaign with id {} in chain with id {}", campaign.id, campaign.chain_id))?;
 
         let data = FullRangeAmmPoolPositionWeightData {
@@ -112,6 +113,7 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
         data,
         positions,
     )
+    .in_current_span()
     .await
 }
 
@@ -130,6 +132,7 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
 
     let updates = amm_subgraph_client
         .fetch_pool_updates_in_range(pool_id, from, to)
+        .in_current_span()
         .await?;
 
     for update in updates.into_iter() {
@@ -263,7 +266,9 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
                     if let Some(position) = tokenized_vault.vault_position_by_owner(&owner) {
                         position.shares -= amount;
                     } else {
-                        return Err(anyhow::anyhow!("No source position owned by {owner} while processing a liquidity transfer event"));
+                        return Err(anyhow::anyhow!(
+                            "No source position owned by {owner} while processing a liquidity transfer event"
+                        ));
                     }
 
                     if let Some(position) = tokenized_vault.vault_position_by_owner(&to) {

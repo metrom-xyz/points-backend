@@ -4,7 +4,7 @@ use alloy::primitives::Address;
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::{
-    types::{updates::LiquityV2MintedDebtUpdateEvent, LightBlock},
+    types::{LightBlock, updates::LiquityV2MintedDebtUpdateEvent},
     utils::{humanize_i256, humanize_u256},
 };
 
@@ -189,7 +189,9 @@ async fn fetch_and_process_debt_updates(
                     }
                     None => {
                         if delta <= 0.0 {
-                            anyhow::bail!("Negative debt position created");
+                            anyhow::bail!(
+                                "Negative debt position created for owner {owner} ({delta} removed)"
+                            );
                         }
 
                         positions.insert_base_position(BasePosition {
@@ -252,7 +254,11 @@ async fn fetch_and_process_stability_pool_updates(
             }
             None => {
                 if delta <= 0.0 {
-                    anyhow::bail!("Negative debt position created");
+                    anyhow::bail!(
+                        "Negative debt position created for owner {} ({} removed)",
+                        update.event.owner,
+                        delta
+                    );
                 }
 
                 positions.insert_base_position(BasePosition {

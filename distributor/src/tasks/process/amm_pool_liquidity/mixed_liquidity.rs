@@ -2,7 +2,8 @@ use std::{collections::HashMap, sync::Arc};
 
 use alloy::primitives::Address;
 use chrono::NaiveDateTime;
-use metrom_commons::types::{amm_pool_id::AmmPoolId, LightBlock};
+use metrom_commons::types::{LightBlock, amm_pool_id::AmmPoolId};
+use tracing::Instrument;
 
 use crate::{
     subgraphs::amms::{MixedLiquidityAmmPool, MixedLiquidityAmmSubgraphClientExt},
@@ -53,6 +54,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
     let amm_pool_and_positions = if let Some(activation_block) = activation_block {
         let amm_pool = amm_subgraph_client
             .fetch_amm_pool_at_block(pool_id, activation_block.number)
+            .in_current_span()
             .await?;
 
         match amm_pool {
@@ -67,6 +69,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
                 let raw_positions = amm_subgraph_client
                     .as_concentrated()
                     .fetch_initial_campaign_positions(activation_block.number, pool_id)
+                    .in_current_span()
                     .await?;
 
                 let mut positions = Positions::<ConcentratedLiquidityAmmPoolPosition>::default();
@@ -122,6 +125,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
                 let raw_positions = amm_subgraph_client
                     .as_full_range()
                     .fetch_initial_campaign_positions(activation_block.number, pool_id)
+                    .in_current_span()
                     .await?;
 
                 let data = FullRangeAmmPoolPositionWeightData {
@@ -175,6 +179,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
         }
     } else if let Some((amm_pool, positions)) = db
         .get_campaign_concentrated_liquidity_amm_pool_and_positions(campaign.chain_id, campaign.id)
+        .in_current_span()
         .await?
     {
         let data = ConcentratedAmmPoolPositionWeightData {
@@ -187,6 +192,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
         AmmPoolAndPositions::Concentrated((data, positions))
     } else if let Some((amm_pool, positions)) = db
         .get_campaign_full_range_liquidity_amm_pool_and_positions(campaign.chain_id, campaign.id)
+        .in_current_span()
         .await?
     {
         let data = FullRangeAmmPoolPositionWeightData {
@@ -197,7 +203,11 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
 
         AmmPoolAndPositions::FullRange((data, positions))
     } else {
-        anyhow::bail!("No concentrated nor full range AMM pool and positions for campaign {} in chain with id {}", campaign.id, campaign.chain_id);
+        anyhow::bail!(
+            "No concentrated nor full range AMM pool and positions for campaign {} in chain with id {}",
+            campaign.id,
+            campaign.chain_id
+        );
     };
 
     match amm_pool_and_positions {
@@ -211,6 +221,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
                 data,
                 positions,
             )
+            .in_current_span()
             .await
         }
         AmmPoolAndPositions::FullRange((data, positions)) => {
@@ -223,6 +234,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
                 data,
                 positions,
             )
+            .in_current_span()
             .await
         }
     }

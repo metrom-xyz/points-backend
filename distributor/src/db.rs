@@ -4,6 +4,7 @@ use chrono::{DateTime, NaiveDateTime};
 use commons::SupportedAmm;
 use metrom_commons::{db::DbConnectError, types::amm_pool_id::AmmPoolId};
 use tokio_postgres::types::Type;
+use tracing::Instrument;
 
 use crate::{
     constants::DB_MAX_RECORDS_CHUNK_SIZE,
@@ -23,14 +24,15 @@ use crate::{
 
 pub struct Db(deadpool_postgres::Pool);
 
-#[cfg_attr(test, mockall::automock)]
 impl Db {
     pub async fn connect(
         connection_string: String,
         ca_certificate_path: Option<String>,
     ) -> Result<Self, DbConnectError> {
         Ok(Self(
-            metrom_commons::db::connect(connection_string, ca_certificate_path, 5).await?,
+            metrom_commons::db::connect(connection_string, ca_certificate_path, 5)
+                .in_current_span()
+                .await?,
         ))
     }
 
@@ -237,10 +239,12 @@ impl Db {
         let mut client = self
             .0
             .get()
+            .in_current_span()
             .await
             .context("Could not connect to the database")?;
         let transaction = client
             .transaction()
+            .in_current_span()
             .await
             .context("Could not initialize transaction")?;
 
@@ -260,6 +264,7 @@ impl Db {
                     &params.campaigns.multipliers,
                 ],
             )
+            .in_current_span()
             .await.context("Could not store campaigns")?;
 
         transaction
@@ -275,6 +280,7 @@ impl Db {
                     &params.liquity_v2_debt_targets.addresses,
                 ],
             )
+            .in_current_span()
             .await
             .context("Could not store debt targets")?;
 
@@ -290,7 +296,7 @@ impl Db {
                     &params.liquity_v2_stability_pool_targets.campaign_ids,
                     &params.liquity_v2_stability_pool_targets.addresses,
                 ],
-            )
+            ).in_current_span()
             .await
             .context("Could not store stability pool targets")?;
 
@@ -342,6 +348,7 @@ impl Db {
                     &params.amm_pool_liquidity_targets.weight_target_tokens,
                 ],
             )
+            .in_current_span()
             .await
             .context("Could not store AMM pool liquidity targets")?;
 
@@ -360,7 +367,7 @@ impl Db {
                     &params.amm_pool_net_swap_volume_targets.token_addresses,
                     &params.amm_pool_net_swap_volume_targets.token_decimals,
                 ],
-            )
+            ).in_current_span()
             .await
             .context("Could not store AMM pool net swap volume targets")?;
 
@@ -377,11 +384,13 @@ impl Db {
                     &params.gmx_v1_targets.brands,
                 ],
             )
+            .in_current_span()
             .await
             .context("Could not store GMX v1 liquidity targets")?;
 
         transaction
             .commit()
+            .in_current_span()
             .await
             .context("Could not commit transaction")?;
 
@@ -396,6 +405,7 @@ impl Db {
         let rows = self
             .0
             .get()
+            .in_current_span()
             .await
             .context("Could not connect to the database")?
             .query_typed(
@@ -436,6 +446,7 @@ impl Db {
                     AND (c.updated_at IS NULL OR c.updated_at < c.to)",
                 &[(&chain_id, Type::INT4), (&update_time, Type::TIMESTAMP)],
             )
+            .in_current_span()
             .await
             .context("Could not fetch processable campaigns from the database")?;
 
@@ -512,6 +523,7 @@ impl Db {
         let rows = self
             .0
             .get()
+            .in_current_span()
             .await
             .context("Could not connect to the database")?
             .query_typed(
@@ -527,6 +539,7 @@ impl Db {
                     AND campaign_id = $2",
                 &[(&chain_id, Type::INT4), (&campaign_id, Type::INT4)],
             )
+            .in_current_span()
             .await
             .context("Could not fetch base position campaigns from the database")?;
 
@@ -553,6 +566,7 @@ impl Db {
         let rows = self
             .0
             .get()
+            .in_current_span()
             .await?
             .query_typed(
                 "SELECT
@@ -572,6 +586,7 @@ impl Db {
                     (&tokenized_vault_ids, Type::BYTEA_ARRAY),
                 ],
             )
+            .in_current_span()
             .await?;
 
         for row in rows.into_iter() {
@@ -603,6 +618,7 @@ impl Db {
         let row = self
             .0
             .get()
+            .in_current_span()
             .await
             .context("Could not connect to the database")?
             .query_opt(
@@ -617,6 +633,7 @@ impl Db {
                 WHERE chain_id = $1 AND campaign_id = $2",
                 &[&chain_id, &campaign_id],
             )
+            .in_current_span()
             .await
             .context("Could not fetch concentrated liquidity AMM pool from the database")?;
 
@@ -640,7 +657,7 @@ impl Db {
 
         let rows = self
             .0
-            .get()
+            .get().in_current_span()
             .await
             .context("Could not connect to the database")?
             .query_typed(
@@ -658,7 +675,7 @@ impl Db {
                 WHERE chain_id = $1
                     AND campaign_id = $2",
                 &[(&chain_id, Type::INT4), (&campaign_id, Type::INT4)],
-            )
+            ).in_current_span()
             .await
             .context("Could not fetch campaign concentrated liquidity AMM pool positions from the database")?;
 
@@ -694,6 +711,7 @@ impl Db {
         let rows = self
             .0
             .get()
+            .in_current_span()
             .await?
             .query_typed(
                 "SELECT
@@ -713,6 +731,7 @@ impl Db {
                     (&tokenized_vault_ids, Type::BYTEA_ARRAY),
                 ],
             )
+            .in_current_span()
             .await?;
 
         for row in rows.into_iter() {
@@ -744,6 +763,7 @@ impl Db {
         let rows = self
             .0
             .get()
+            .in_current_span()
             .await
             .context("Could not connect to the database")?
             .query(
@@ -757,6 +777,7 @@ impl Db {
                 WHERE P.chain_id = $1 AND P.campaign_id = $2",
                 &[&chain_id, &campaign_id],
             )
+            .in_current_span()
             .await
             .context("Could not fetch full range liquidity AMM pool")?;
 
@@ -779,6 +800,7 @@ impl Db {
         let rows = self
             .0
             .get()
+            .in_current_span()
             .await
             .context("Could not connect to the database")?
             .query_typed(
@@ -795,6 +817,7 @@ impl Db {
                         AND campaign_id = $2",
                 &[(&chain_id, Type::INT4), (&campaign_id, Type::INT4)],
             )
+            .in_current_span()
             .await
             .context("Could not fetch full range liquidity AMM pool positions")?;
 
@@ -830,10 +853,12 @@ impl Db {
         let mut client = self
             .0
             .get()
+            .in_current_span()
             .await
             .context("Could not connect to the database")?;
         let transaction = client
             .transaction()
+            .in_current_span()
             .await
             .context("Could not initialize transaction")?;
 
@@ -873,6 +898,7 @@ impl Db {
                         &params.amounts,
                     ],
                 )
+                .in_current_span()
                 .await
                 .context("Could not store updated distributions")?;
         }
@@ -936,6 +962,7 @@ impl Db {
                         &params.amounts,
                     ],
                 )
+                .in_current_span()
                 .await
                 .context("Could not store distribution snapshots")?;
         }
@@ -1153,6 +1180,7 @@ impl Db {
                         &params.tokenized_vault_ids,
                     ],
                 )
+                .in_current_span()
                 .await
                 .context("Could not store updated concentrated liquidity AMM pool positions")?;
         }
@@ -1249,6 +1277,7 @@ impl Db {
                         &params.liquidities,
                     ],
                 )
+                .in_current_span()
                 .await
                 .context("Could not store updated full range liquidity AMM pool positions")?;
         }
@@ -1344,6 +1373,7 @@ impl Db {
                         &params.vault_ids,
                     ],
                 )
+                .in_current_span()
                 .await?;
         }
 
@@ -1374,6 +1404,7 @@ impl Db {
                         &amm_pool.sqrt_price_x96,
                     ],
                 )
+                .in_current_span()
                 .await
                 .context("Could not store updated concentrated liquidity AMM pools")?;
         }
@@ -1389,7 +1420,7 @@ impl Db {
                         &updated_campaign.id,
                         &amm_pool.liquidity
                     ],
-                )
+                ).in_current_span()
                 .await
                 .context("Could not store updated full range liquidity AMM pools")?;
 
@@ -1414,7 +1445,7 @@ impl Db {
                         &addresses,
                         &tvls,
                     ],
-                )
+                ).in_current_span()
                 .await
                 .context("Could not store full range liquidity AMM pool tokens")?;
         }
@@ -1428,14 +1459,72 @@ impl Db {
                     &updated_campaign.id,
                 ],
             )
+            .in_current_span()
             .await
             .context("Could not store updated campaigns")?;
 
         transaction
             .commit()
+            .in_current_span()
             .await
             .context("Could not commit transaction")?;
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mockall::mock! {
+    pub Db {
+        pub async fn connect(
+            connection_string: String,
+            ca_certificate_path: Option<String>
+        ) -> Result<Self, DbConnectError>;
+
+        pub async fn store_campaigns(
+            &self,
+            chain_id: i32,
+            campaigns: Vec<CampaignConfig>,
+        ) -> anyhow::Result<u64>;
+
+        pub async fn get_processable_campaigns(
+            &self,
+            chain_id: i32,
+            update_time: &NaiveDateTime,
+        ) -> anyhow::Result<Vec<Campaign>>;
+
+        pub async fn get_campaign_base_positions(
+            &self,
+            chain_id: i32,
+            campaign_id: i32,
+        ) -> anyhow::Result<Positions<BasePosition>>;
+
+        pub async fn get_campaign_concentrated_liquidity_amm_pool_and_positions(
+            &self,
+            chain_id: i32,
+            campaign_id: i32,
+        ) -> anyhow::Result<
+            Option<(
+                ConcentratedLiquidityAmmPool,
+                Positions<ConcentratedLiquidityAmmPoolPosition>,
+            )>,
+        >;
+
+        pub async fn get_campaign_full_range_liquidity_amm_pool_and_positions(
+            &self,
+            chain_id: i32,
+            campaign_id: i32,
+        ) -> anyhow::Result<
+            Option<(
+                FullRangeLiquidityAmmPool,
+                Positions<FullRangeLiquidityAmmPoolPosition>,
+            )>,
+        >;
+
+        pub async fn save_processed_campaign(
+            &self,
+            updated_campaign: Campaign,
+            processed_campaign: ProcessedCampaign,
+        ) -> anyhow::Result<()>;
     }
 }
