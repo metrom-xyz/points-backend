@@ -180,7 +180,12 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
                         }
                     }
                     None => {
-                        let resolved_delta: U256 = delta.try_into().context("Negative removal")?;
+                        let resolved_delta: U256 = delta.try_into().with_context(|| {
+                            format!("Negative removal for liquidity change event for owner {} at timestamp {}",
+                                position_id,
+                                update.timestamp
+                            )
+                        })?;
 
                         positions.insert_base_position(
                             FullRangeLiquidityAmmPoolPosition::new_without_usd_value(
