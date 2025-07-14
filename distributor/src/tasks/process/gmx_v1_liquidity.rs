@@ -124,7 +124,7 @@ pub async fn process_gmx_v1_liquidity_campaign(
                     None => {
                         let resolved_delta: U256 = delta.try_into().with_context(|| {
                             format!("Negative removal for liquidity change event for owner {} at timestamp {}",
-                                position_id,
+                                owner,
                                 update.timestamp
                             )
                         })?;
