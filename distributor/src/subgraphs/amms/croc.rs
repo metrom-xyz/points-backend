@@ -2,21 +2,15 @@ use anyhow::Context;
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
-    clients::subgraph::{SubgraphClient, SubgraphClientError},
-    subgraphs::{
-        SerdeAddress, SerdeU256,
+    clients::subgraph::{SubgraphClient, SubgraphClientError}, constants::U256_Q32, subgraphs::{
         amms::{
-            ActiveTick, ActiveTickAndLiquidityInRange, AmmSubgraphClient,
-            ConcentratedLiquidityPoolState, ConcentratedLiquidityProcessingAmmSubgraphClient, Tick,
-            TicksAmmSubgraphClient, croc::CrocSubgraphClient as CommonsCrocSubgraphClient,
-        },
-        croc_amm_subgraph_schema as schema,
-    },
-    types::{
+            croc::CrocSubgraphClient as CommonsCrocSubgraphClient, ActiveTick, ActiveTickAndLiquidityInRange, AmmSubgraphClient, ConcentratedLiquidityPoolState, ConcentratedLiquidityProcessingAmmSubgraphClient, Tick, TicksAmmSubgraphClient
+        }, croc_amm_subgraph_schema as schema, SerdeAddress, SerdeU256
+    }, types::{
         amm_pool_id::AmmPoolId,
         positions::ConcentratedAmmPoolLiquidityPositions,
         updates::{ConcentratedAmmPoolUpdateEvent, Update},
-    },
+    }
 };
 use tracing::Instrument;
 
@@ -167,7 +161,7 @@ impl ConcentratedLiquidityAmmSubgraphClientExt for CrocSubgraphClient {
 
         let PoolInformation {
             tick,
-            sqrt_price_x96,
+            sqrt_price_x96: sqrt_price_x64,
             token0,
             token1,
         } = self
@@ -196,7 +190,7 @@ impl ConcentratedLiquidityAmmSubgraphClientExt for CrocSubgraphClient {
                 decimals: token1.decimals,
             },
             tick,
-            sqrt_price_x96: sqrt_price_x96.0,
+            sqrt_price_x96: sqrt_price_x64.0 * U256_Q32,
         })
     }
 }

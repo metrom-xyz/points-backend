@@ -5,10 +5,10 @@ edition = "2024"
 rust-version.workspace = true
 
 [dependencies]
-alloy = "1.0.9"
+alloy = "1.0.22"
 anyhow = "1.0.98"
 chrono = "0.4.41"
-metrom-commons = "1.33.1"
+metrom-commons = "1.34.1"
 postgres-types = "0.2.9"
-serde = { version = "1.0.217", features = ["derive"] }
-utoipa = "5.3.1"
+serde = { version = "1.0.219", features = ["derive"] }
+utoipa = "5.4.0"
