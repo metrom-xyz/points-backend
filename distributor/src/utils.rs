@@ -2,7 +2,11 @@ use std::{collections::HashMap, sync::Arc};
 
 use alloy::primitives::Address;
 use anyhow::Context;
-use metrom_commons::utils::{humanize_u256, uniswap_v3_concentrated_liquidity_token_tvls};
+use commons::SupportedAmm;
+use metrom_commons::{
+    constants::U256_Q32,
+    utils::{humanize_u256, uniswap_v3_concentrated_liquidity_token_tvls},
+};
 
 use crate::{
     constants::{BIPS_SCALE, POINTS_SCALE},
@@ -13,6 +17,7 @@ use crate::{
 };
 
 pub struct ConcentratedAmmPoolPositionWeightData {
+    pub amm: SupportedAmm,
     pub amm_pool: ConcentratedLiquidityAmmPool,
     pub invert_tokens: bool,
     pub weight_target_token: Option<Address>,
@@ -42,12 +47,18 @@ pub fn concentrated_amm_pool_position_weight(
             )
         })?;
 
+    let sqrt_price_x96 = match data.amm {
+        // croc works with q64, not q96
+        SupportedAmm::Croc => data.amm_pool.sqrt_price_x96 * U256_Q32,
+        _ => data.amm_pool.sqrt_price_x96,
+    };
+
     let (token0_tvl, token1_tvl) = uniswap_v3_concentrated_liquidity_token_tvls(
         position.lower_tick,
         position.upper_tick,
         position.liquidity,
         data.amm_pool.tick,
-        data.amm_pool.sqrt_price_x96,
+        sqrt_price_x96,
     )?;
 
     let token0_tvl = humanize_u256(

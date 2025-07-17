@@ -2,6 +2,7 @@ use std::{collections::HashMap, sync::Arc};
 
 use alloy::primitives::Address;
 use chrono::NaiveDateTime;
+use commons::SupportedAmm;
 use metrom_commons::types::{LightBlock, amm_pool_id::AmmPoolId};
 use tracing::Instrument;
 
@@ -32,6 +33,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
     activation_block: Option<LightBlock>,
     from: NaiveDateTime,
     to: NaiveDateTime,
+    amm: SupportedAmm,
     pool_id: AmmPoolId,
     invert_tokens: bool,
     weight_target_token: Option<Address>,
@@ -60,6 +62,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
         match amm_pool {
             MixedLiquidityAmmPool::Concentrated(amm_pool) => {
                 let data = ConcentratedAmmPoolPositionWeightData {
+                    amm,
                     amm_pool,
                     invert_tokens,
                     weight_target_token,
@@ -183,6 +186,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
         .await?
     {
         let data = ConcentratedAmmPoolPositionWeightData {
+            amm,
             amm_pool,
             invert_tokens,
             weight_target_token,
