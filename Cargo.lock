@@ -666,7 +666,7 @@ checksum = "e16d2d3311acee920a9eb8d33b8cbc1787ce4a264e85f964c2404b969bdcd487"
 
 [[package]]
 name = "api"
-version = "1.14.4"
+version = "1.14.5"
 dependencies = [
  "alloy",
  "anyhow",
@@ -1488,7 +1488,7 @@ dependencies = [
 
 [[package]]
 name = "distributor"
-version = "1.20.6"
+version = "1.20.7"
 dependencies = [
  "alloy",
  "anyhow",

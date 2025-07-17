@@ -1,6 +1,6 @@
 [package]
 name = "api"
-version = "1.14.4"
+version = "1.14.5"
 edition = "2024"
 rust-version.workspace = true
 
