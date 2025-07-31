@@ -666,7 +666,7 @@ checksum = "e16d2d3311acee920a9eb8d33b8cbc1787ce4a264e85f964c2404b969bdcd487"
 
 [[package]]
 name = "api"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "alloy",
  "anyhow",
@@ -2694,9 +2694,9 @@ dependencies = [
 
 [[package]]
 name = "metrom-commons"
-version = "1.37.0"
+version = "1.38.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c256c97e046b717fee1e41e3b587b0b7af360f61453c5010971de46c84d010cb"
+checksum = "568bdd8772b1f5bf50a0f11a97701dba1bb12723a370906e37676cdb163e6bb7"
 dependencies = [
  "alloy",
  "anyhow",
