@@ -1,7 +1,7 @@
 use std::{collections::HashMap, time::Duration};
 
-use alloy::primitives::Address;
 use chrono::NaiveDateTime;
+use metrom_commons::types::address::Address;
 
 use crate::{
     constants::{DEFAULT_BLACKLISTED_ADDRESSES, MIN_POINTS_DISTRIBUTION},

@@ -3,9 +3,9 @@ mod full_range_liquidity;
 
 use std::{collections::HashMap, fmt::Debug};
 
-use alloy::primitives::{Address, Bytes, U256};
+use alloy::primitives::{Bytes, U256};
 use chrono::NaiveDateTime;
-use metrom_commons::constants::U256_1_000_000;
+use metrom_commons::{constants::U256_1_000_000, types::address::Address};
 
 pub use concentrated_liquidity::{
     ConcentratedLiquidityAmmPool, ConcentratedLiquidityAmmPoolPosition, TokenAddressWithDecimals,
@@ -203,7 +203,7 @@ impl<U: TokenizedVaultUnderlyingPosition> TokenizedVault<U> {
         shares: U256,
         vault_id: Bytes,
     ) {
-        let owner_bytes: Bytes = owner.0.into();
+        let owner_bytes: Bytes = owner.into();
 
         self.positions.insert(
             owner,

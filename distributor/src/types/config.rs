@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
-use alloy::primitives::Address;
 use commons::SupportedAmm;
+use metrom_commons::types::{address::Address, chain_type::ChainType};
 use serde::Deserialize;
 
 use super::campaign::CampaignTarget;
@@ -59,6 +59,7 @@ pub struct CampaignConfig {
 
 #[derive(Deserialize)]
 pub struct ChainConfig {
+    pub r#type: ChainType,
     pub protocols: ProtocolsConfig,
     pub defillama_ids: HashMap<String, Address>,
     pub campaigns: Vec<CampaignConfig>,

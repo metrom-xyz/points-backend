@@ -4,8 +4,10 @@ mod types;
 
 use std::sync::Arc;
 
-use alloy::primitives::Address;
-use metrom_commons::warp::{handle_rejection, trace_route_success};
+use metrom_commons::{
+    types::address::Address,
+    warp::{handle_rejection, trace_route_success},
+};
 use types::Config;
 use utoipa::OpenApi;
 use utoipa_swagger_ui::Config as SwaggerUiConfig;

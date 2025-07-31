@@ -98,7 +98,7 @@ pub async fn start() {
         }
 
         let stored = db
-            .store_campaigns(chain_id, chain_config.campaigns)
+            .store_campaigns(chain_config.r#type, chain_id, chain_config.campaigns)
             .await
             .expect("Could not store campaigns to the database");
         tracing::info!("Stored {stored} new campaigns for chain {chain_id}");
@@ -108,6 +108,7 @@ pub async fn start() {
                 config.update_schedule.clone(),
                 UpdateCampaignsParams {
                     db: db.clone(),
+                    chain_type: chain_config.r#type,
                     chain_id,
                     defillama_ids: chain_config.defillama_ids,
                     defillama_client: defillama_client.clone(),

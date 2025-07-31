@@ -1,3 +1,4 @@
+use alloy::hex::ToHexExt;
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};

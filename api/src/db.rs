@@ -1,10 +1,8 @@
 use std::collections::HashMap;
 
-use alloy::primitives::{Address, FixedBytes};
 use metrom_commons::{
     db::{self, DbConnectError},
-    types::amm_pool_id::AmmPoolId,
-    utoipa::{UtoipaAddress, UtoipaAmmPoolId},
+    types::{address::Address, amm_pool_id::AmmPoolId},
 };
 use serde::Serialize;
 use tokio_postgres::types::Type;
@@ -15,11 +13,11 @@ use utoipa::ToSchema;
 #[serde(tag = "source")]
 pub enum PointsSource {
     #[serde(rename_all = "camelCase")]
-    LiquityV2Debt { collateral_address: UtoipaAddress },
+    LiquityV2Debt { collateral_address: Address },
     #[serde(rename_all = "camelCase")]
-    LiquityV2StabilityPool { collateral_address: UtoipaAddress },
+    LiquityV2StabilityPool { collateral_address: Address },
     #[serde(rename_all = "camelCase")]
-    AmmPoolLiquidity { pool_id: UtoipaAmmPoolId },
+    AmmPoolLiquidity { pool_id: AmmPoolId },
     #[serde(rename_all = "camelCase")]
     GmxV1Liquidity { brand: String },
 }
@@ -35,7 +33,7 @@ pub struct PointsBreakdown {
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct LeaderboardItem {
-    pub account: UtoipaAddress,
+    pub account: Address,
     pub weight: f64,
     pub position: i64,
     pub distributed: f64,
@@ -77,18 +75,28 @@ impl Db {
                     alt.pool_id AS amm_pool_id,
                     gv1lt.brand AS gmx_v1_liquidity_target_brand
                 FROM campaigns c
-                    JOIN distributions d ON c.chain_id = d.chain_id AND c.id = d.campaign_id
-                    LEFT JOIN liquity_v2_debt_targets lv2dt ON c.chain_id = lv2dt.chain_id AND c.id = lv2dt.campaign_id
-                    LEFT JOIN liquity_v2_stability_pool_targets lv2st ON c.chain_id = lv2st.chain_id AND c.id = lv2st.campaign_id
-                    LEFT JOIN amm_pool_liquidity_targets alt ON c.chain_id = alt.chain_id AND c.id = alt.campaign_id
-                    LEFT JOIN gmx_v1_liquidity_targets gv1lt ON c.chain_id = gv1lt.chain_id AND c.id = gv1lt.campaign_id
+                    JOIN distributions d ON AND c.chain_type = d.chain_type
+                        AND c.chain_id = d.chain_id
+                        AND c.id = d.campaign_id
+                    LEFT JOIN liquity_v2_debt_targets lv2dt ON c.chain_type = lv2dt.chain_type
+                        AND c.chain_id = lv2dt.chain_id
+                        AND c.id = lv2dt.campaign_id
+                    LEFT JOIN liquity_v2_stability_pool_targets lv2st ON c.chain_type = lv2st.chain_type
+                        AND c.chain_id = lv2st.chain_id
+                        AND c.id = lv2st.campaign_id
+                    LEFT JOIN amm_pool_liquidity_targets alt ON c.chain_type = alt.chain_type
+                        AND c.chain_id = alt.chain_id
+                        AND c.id = alt.campaign_id
+                    LEFT JOIN gmx_v1_liquidity_targets gv1lt ON c.chain_type = gv1lt.chain_type
+                        AND c.chain_id = gv1lt.chain_id
+                        AND c.id = gv1lt.campaign_id
                 WHERE c.brand = $1 AND d.account = $2
                 GROUP BY
                     lv2dt.collateral_address,
                     lv2st.collateral_address,
                     alt.pool_id,
                     gv1lt.brand",
-                &[(&brand, Type::VARCHAR), (&user.0, Type::BYTEA)],
+                &[(&brand, Type::VARCHAR), (&user, Type::BYTEA)],
             )
             .await
             ?;
@@ -96,21 +104,19 @@ impl Db {
         let mut breakdowns = vec![];
         for row in rows {
             let source = if let Some(address) =
-                row.try_get::<_, Option<FixedBytes<20>>>("liquity_v2_debt_collateral_address")?
+                row.try_get::<_, Option<Address>>("liquity_v2_debt_collateral_address")?
             {
                 PointsSource::LiquityV2Debt {
-                    collateral_address: UtoipaAddress(Address(address)),
+                    collateral_address: address,
                 }
-            } else if let Some(address) = row.try_get::<_, Option<FixedBytes<20>>>(
-                "liquity_v2_stability_pool_collateral_address",
-            )? {
+            } else if let Some(address) =
+                row.try_get::<_, Option<Address>>("liquity_v2_stability_pool_collateral_address")?
+            {
                 PointsSource::LiquityV2StabilityPool {
-                    collateral_address: UtoipaAddress(Address(address)),
+                    collateral_address: address,
                 }
             } else if let Some(pool_id) = row.try_get::<_, Option<AmmPoolId>>("amm_pool_id")? {
-                PointsSource::AmmPoolLiquidity {
-                    pool_id: UtoipaAmmPoolId(pool_id),
-                }
+                PointsSource::AmmPoolLiquidity { pool_id }
             } else if let Some(brand) =
                 row.try_get::<_, Option<String>>("gmx_v1_liquidity_target_brand")?
             {
@@ -132,7 +138,7 @@ impl Db {
         &self,
         brand: String,
         ids: &[i32],
-    ) -> anyhow::Result<HashMap<UtoipaAddress, f64>> {
+    ) -> anyhow::Result<HashMap<Address, f64>> {
         let rows = self
             .0
             .get()
@@ -140,19 +146,18 @@ impl Db {
             .query_typed(
                 "SELECT d.account, SUM(d.amount) AS points
                 FROM campaigns c
-                    JOIN distributions d ON c.chain_id = d.chain_id AND c.id = d.campaign_id
+                    JOIN distributions d ON c.chain_type = d.chain_type
+                        AND c.chain_id = d.chain_id
+                        AND c.id = d.campaign_id
                 WHERE c.brand = $1 AND c.id IN (SELECT UNNEST($2::INTEGER[]))
                 GROUP BY d.account",
                 &[(&brand, Type::VARCHAR), (&ids, Type::INT4_ARRAY)],
             )
             .await?;
 
-        let mut distributions: HashMap<UtoipaAddress, f64> = HashMap::new();
+        let mut distributions: HashMap<Address, f64> = HashMap::new();
         for row in rows {
-            distributions.insert(
-                Address(row.try_get("account")?).into(),
-                row.try_get("points")?,
-            );
+            distributions.insert(row.try_get("account")?, row.try_get("points")?);
         }
 
         Ok(distributions)
@@ -180,7 +185,9 @@ impl Db {
                 "WITH valid_distributions AS (
                         SELECT d.account, d.amount
                         FROM distributions d
-                        JOIN campaigns c ON c.chain_id = d.chain_id AND c.id = d.campaign_id
+                        JOIN campaigns c ON c.chain_type = d.chain_type
+                            AND c.chain_id = d.chain_id
+                            AND c.id = d.campaign_id
                         WHERE c.brand = $1
                     ),
                     total_points AS (SELECT SUM(amount) AS total_amount FROM valid_distributions),
@@ -211,7 +218,7 @@ impl Db {
                     (&brand, Type::VARCHAR),
                     (&from_rank, Type::INT4),
                     (&to_rank, Type::INT4),
-                    (&account.map(|account| account.0), Type::BYTEA),
+                    (&account, Type::BYTEA),
                 ],
             )
             .await?;
@@ -228,7 +235,7 @@ impl Db {
         let mut items = vec![];
         for row in rows.into_iter() {
             items.push(LeaderboardItem {
-                account: Address(row.try_get("account")?).into(),
+                account: row.try_get("account")?,
                 weight: row.try_get("weight")?,
                 position: row.try_get("rank")?,
                 distributed: row.try_get("amount")?,

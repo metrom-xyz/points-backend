@@ -1,9 +1,8 @@
 use std::collections::HashMap;
 
-use alloy::primitives::Address;
 use chrono::NaiveDateTime;
 use commons::SupportedAmm;
-use metrom_commons::types::amm_pool_id::AmmPoolId;
+use metrom_commons::types::{address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType};
 use serde::Deserialize;
 
 use crate::types::positions::{ConcentratedLiquidityAmmPoolPosition, Positions};
@@ -53,6 +52,7 @@ pub enum CampaignTarget {
 
 #[derive(Debug)]
 pub struct Campaign {
+    pub chain_type: ChainType,
     pub chain_id: i32,
     pub id: i32,
     pub brand: String,

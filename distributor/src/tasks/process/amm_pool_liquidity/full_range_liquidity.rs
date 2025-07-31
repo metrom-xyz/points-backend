@@ -1,10 +1,11 @@
 use std::{collections::HashMap, sync::Arc};
 
-use alloy::primitives::{Address, Bytes, U256};
+use alloy::primitives::{Bytes, U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::types::{
-    LightBlock, amm_pool_id::AmmPoolId, updates::FullRangeAmmPoolUpdateEvent,
+    BlockNumberAndTimestamp, address::Address, amm_pool_id::AmmPoolId,
+    updates::FullRangeAmmPoolUpdateEvent,
 };
 use tokio::try_join;
 use tracing::Instrument;
@@ -31,7 +32,7 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
     amm_subgraph_client: &dyn FullRangeLiquidityAmmSubgraphClientExt,
     campaign: &Campaign,
     resolved_token_prices: Arc<HashMap<Address, f64>>,
-    activation_block: Option<LightBlock>,
+    activation_block: Option<BlockNumberAndTimestamp>,
     from: NaiveDateTime,
     to: NaiveDateTime,
     pool_id: AmmPoolId,
@@ -92,7 +93,7 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
 
         (data, positions)
     } else {
-        let (amm_pool, positions) = db.get_campaign_full_range_liquidity_amm_pool_and_positions(campaign.chain_id, campaign.id).in_current_span()
+        let (amm_pool, positions) = db.get_campaign_full_range_liquidity_amm_pool_and_positions(campaign.chain_type, campaign.chain_id, campaign.id).in_current_span()
             .await?.with_context(|| format!("No full range AMM pool and positions for campaign with id {} in chain with id {}", campaign.id, campaign.chain_id))?;
 
         let data = FullRangeAmmPoolPositionWeightData {
@@ -200,13 +201,13 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
                 };
             }
             FullRangeAmmPoolUpdateEvent::LiquidityTransfer { from, to, amount } => {
-                let from_bytes: Bytes = from.0.into();
+                let from_bytes: Bytes = from.into();
                 if let Some(position) = positions.base_position_by_id(&from_bytes) {
                     position.liquidity -= amount;
 
                     let tokenized_vault_id = position.base.tokenized_vault_id.clone();
 
-                    let to_bytes: Bytes = to.0.into();
+                    let to_bytes: Bytes = to.into();
                     match positions.base_position_by_id(&to_bytes) {
                         None => {
                             positions.insert_base_position(
