@@ -33,7 +33,7 @@ ALTER TABLE base_positions ADD COLUMN chain_type VARCHAR(32) DEFAULT 'evm';
 ALTER TABLE base_positions ALTER COLUMN chain_type SET NOT NULL;
 ALTER TABLE base_positions ALTER COLUMN chain_type DROP DEFAULT;
 ALTER TABLE base_positions DROP CONSTRAINT base_positions_pkey;
-ALTER TABLE base_positions ADD PRIMARY KEY (chain_type, chain_id, campaign_id);
+ALTER TABLE base_positions ADD PRIMARY KEY (chain_type, chain_id, campaign_id, id);
 
 -- concentrated_liquidity_amm_pool_positions
 ALTER TABLE concentrated_liquidity_amm_pool_positions ADD COLUMN chain_type VARCHAR(32) DEFAULT 'evm';
@@ -47,7 +47,7 @@ ALTER TABLE concentrated_liquidity_amm_pools ADD COLUMN chain_type VARCHAR(32) D
 ALTER TABLE concentrated_liquidity_amm_pools ALTER COLUMN chain_type SET NOT NULL;
 ALTER TABLE concentrated_liquidity_amm_pools ALTER COLUMN chain_type DROP DEFAULT;
 ALTER TABLE concentrated_liquidity_amm_pools DROP CONSTRAINT concentrated_liquidity_amm_pools_pkey;
-ALTER TABLE concentrated_liquidity_amm_pools ADD PRIMARY KEY (chain_type, chain_id, campaign_id, id);
+ALTER TABLE concentrated_liquidity_amm_pools ADD PRIMARY KEY (chain_type, chain_id, campaign_id);
 
 -- distribution_snapshots
 ALTER TABLE distribution_snapshots ADD COLUMN chain_type VARCHAR(32) DEFAULT 'evm';
@@ -111,6 +111,13 @@ ALTER TABLE tokenized_vault_positions ALTER COLUMN chain_type SET NOT NULL;
 ALTER TABLE tokenized_vault_positions ALTER COLUMN chain_type DROP DEFAULT;
 ALTER TABLE tokenized_vault_positions DROP CONSTRAINT alm_strategy_positions_pkey;
 ALTER TABLE tokenized_vault_positions ADD PRIMARY KEY (chain_type, chain_id, campaign_id, owner);
+
+-- campaigns
+ALTER TABLE campaigns ADD COLUMN chain_type VARCHAR(32) DEFAULT 'evm';
+ALTER TABLE campaigns ALTER COLUMN chain_type SET NOT NULL;
+ALTER TABLE campaigns ALTER COLUMN chain_type DROP DEFAULT;
+ALTER TABLE campaigns DROP CONSTRAINT campaigns_pkey;
+ALTER TABLE campaigns ADD PRIMARY KEY (chain_type, chain_id, id);
 
 -- recreate the related foreign keys
 ALTER TABLE amm_pool_liquidity_targets ADD CONSTRAINT fk_campaign FOREIGN KEY (chain_type, chain_id, campaign_id) REFERENCES campaigns(chain_type, chain_id, id);

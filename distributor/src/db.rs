@@ -307,12 +307,12 @@ impl Db {
                     invert_tokens,
                     weight_target_token
                 FROM UNNEST(
-                    $2::INTEGER[],
-                    $3::VARCHAR[],
+                    $3::INTEGER[],
                     $4::VARCHAR[],
-                    $5::BYTEA[],
-                    $6::BOOLEAN[],
-                    $7::BYTEA[]
+                    $5::VARCHAR[],
+                    $6::BYTEA[],
+                    $7::BOOLEAN[],
+                    $8::BYTEA[]
                 )
                 AS t(
                     id,
