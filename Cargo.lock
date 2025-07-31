@@ -1488,7 +1488,7 @@ dependencies = [
 
 [[package]]
 name = "distributor"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "alloy",
  "anyhow",
@@ -2694,9 +2694,9 @@ dependencies = [
 
 [[package]]
 name = "metrom-commons"
-version = "1.35.1"
+version = "1.36.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "489387b9d9a2af38721609147d72a8c596b9730ea2929cf7a1757bd03865c937"
+checksum = "2d16cf6e2891088b67e787037f52c58b3a928fe129d3a879d64346bd9c216efd"
 dependencies = [
  "alloy",
  "anyhow",
