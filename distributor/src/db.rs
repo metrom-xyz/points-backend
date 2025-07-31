@@ -324,8 +324,8 @@ impl Db {
                 )
                 ON CONFLICT (chain_type, chain_id, campaign_id) DO NOTHING",
                 &[
-                    &chain_id,
                     &chain_type,
+                    &chain_id,
                     &params.amm_pool_liquidity_targets.campaign_ids,
                     &params.amm_pool_liquidity_targets.amms,
                     &params.amm_pool_liquidity_targets.dexes,
