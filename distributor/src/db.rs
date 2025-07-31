@@ -271,9 +271,9 @@ impl Db {
         transaction
             .execute(
                 "INSERT INTO liquity_v2_stability_pool_targets(chain_type, chain_id, campaign_id, collateral_address)
-                SELECT $1, $2, id, collateral_address
-                FROM UNNEST($4::INTEGER[], $5::BYTEA[])
-                AS t(id, collateral_address)
+                SELECT $1, $2, campaign_id, collateral_address
+                FROM UNNEST($3::INTEGER[], $4::BYTEA[])
+                AS t(campaign_id, collateral_address)
                 ON CONFLICT (chain_type, chain_id, campaign_id) DO NOTHING",
                 &[
                     &chain_type,
