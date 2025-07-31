@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
-use alloy::primitives::Address;
 use anyhow::Context;
 use commons::SupportedAmm;
+use metrom_commons::types::address::Address;
 
 use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},

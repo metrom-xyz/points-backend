@@ -1,7 +1,6 @@
 use std::{collections::HashMap, sync::Arc};
 
-use alloy::primitives::Address;
-use metrom_commons::{api_error, unwrap_or_api_error, utoipa::UtoipaAddress};
+use metrom_commons::{api_error, types::address::Address, unwrap_or_api_error};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use warp::{Rejection, Reply};
@@ -25,7 +24,7 @@ pub struct UserPointsResponse {
     path = "/points/users/{user}",
     tag = "Points",
     params(
-        ("user" = String, Path, description = "The address of the user for which to fetch the points amount."),
+        ("user" = Address, Path, description = "The address of the user for which to fetch the points amount."),
     ),
     responses(
         (status = 200, description = "The amount of points the user has accrued along with a sources breakdown.", body = UserPointsResponse)
@@ -60,7 +59,7 @@ pub struct GetCampaignPointsQuery {
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CampaignPointsResponse {
-    pub distributions: HashMap<UtoipaAddress, f64>,
+    pub distributions: HashMap<Address, f64>,
 }
 
 /// Gets a list of distributed points for a given campaigns.
@@ -108,7 +107,7 @@ pub struct GetLeaderboardQuery {
     /// The page size.
     pub page_size: usize,
     /// Optionally enables fetching the leaderboard's position for a specific account.
-    pub account: Option<UtoipaAddress>,
+    pub account: Option<Address>,
 }
 
 /// Paginated leaderboard.
@@ -136,16 +135,14 @@ pub async fn get_leaderboard(
         );
     }
 
-    let account = query.account.map(|account| account.0);
-
     let response = unwrap_or_api_error!(
-        db.get_points_leaderboard(brand.clone(), query.page, query.page_size, account)
+        db.get_points_leaderboard(brand.clone(), query.page, query.page_size, query.account)
             .await,
         "Could not get points leaderboard for brand {} at page {} with size {} and with specific account {:?}",
         brand,
         query.page,
         query.page_size,
-        account
+        query.account
     );
 
     Ok(warp::reply::json(&response))

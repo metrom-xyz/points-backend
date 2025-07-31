@@ -1,5 +1,5 @@
-use alloy::primitives::Address;
 use chrono::NaiveDateTime;
+use metrom_commons::types::address::Address;
 
 #[derive(Debug)]
 pub struct AmmPoolSwap {

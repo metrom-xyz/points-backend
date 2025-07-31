@@ -1,10 +1,9 @@
 use std::{collections::HashMap, sync::Arc};
 
-use alloy::primitives::Address;
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::{
-    types::{LightBlock, updates::LiquityV2MintedDebtUpdateEvent},
+    types::{BlockNumberAndTimestamp, address::Address, updates::LiquityV2MintedDebtUpdateEvent},
     utils::{humanize_i256, humanize_u256},
 };
 
@@ -29,7 +28,7 @@ pub async fn process_base_campaign(
     protocols_subgraph_registry: Arc<ProtocolsSubgraphRegistry>,
     liquidity_land_boosters: Arc<HashMap<String, Booster>>,
     campaign: &Campaign,
-    activation_block: Option<LightBlock>,
+    activation_block: Option<BlockNumberAndTimestamp>,
     from: NaiveDateTime,
     to: NaiveDateTime,
     target: &LiquityCollateralTarget,
@@ -91,7 +90,7 @@ pub async fn process_base_campaign(
 
         out
     } else {
-        db.get_campaign_base_positions(campaign.chain_id, campaign.id)
+        db.get_campaign_base_positions(campaign.chain_type, campaign.chain_id, campaign.id)
             .await
             .with_context(|| {
                 format!(
@@ -319,6 +318,7 @@ mod test {
                 amount: $distribution_amount_assertion:expr
             }),*]
         }) => {
+            let chain_type = metrom_commons::types::chain_type::ChainType::Evm;
             let chain_id = 1;
             let campaign_id = 1;
             let from = chrono::DateTime::from_timestamp($campaign_from, 0).unwrap().naive_utc();
@@ -340,12 +340,13 @@ mod test {
             let mut db = Db::default();
             db.expect_get_campaign_base_positions()
                 .times(1)
-                .withf(move |arg_chain_id, arg_campaign_id| {
+                .withf(move |arg_chain_type, arg_chain_id, arg_campaign_id| {
+                    assert_eq!(*arg_chain_type, chain_type);
                     assert_eq!(*arg_chain_id, chain_id);
                     assert_eq!(*arg_campaign_id, campaign_id);
                     true
                 })
-                .return_once(move |_, _| Ok(positions));
+                .return_once(move |_, _, _| Ok(positions));
 
 
             let brand: String = "foo".into();
@@ -401,6 +402,7 @@ mod test {
                 Arc::new(protocols_subgraph_registry),
                 Arc::new(liquidity_land_boosters),
                 &Campaign {
+                    chain_type,
                     chain_id,
                     id: campaign_id,
                     brand,

@@ -2,11 +2,13 @@ mod process;
 
 use std::{collections::HashMap, sync::Arc};
 
-use alloy::primitives::Address;
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use commons::LiquidityLandPosition;
-use metrom_commons::{clients::defillama::DefiLlamaClient, types::LightBlock};
+use metrom_commons::{
+    clients::defillama::DefiLlamaClient,
+    types::{BlockNumberAndTimestamp, address::Address, chain_type::ChainType},
+};
 use metrom_resolver_client::ResolverClient;
 use process::{
     amm_pool_liquidity::process_amm_pool_liquidity_campaign,
@@ -29,6 +31,7 @@ use crate::db::Db;
 #[derive(Clone)]
 pub struct UpdateCampaignsParams {
     pub db: Arc<Db>,
+    pub chain_type: ChainType,
     pub chain_id: i32,
     pub defillama_ids: HashMap<String, Address>,
     pub defillama_client: Arc<DefiLlamaClient>,
@@ -42,25 +45,29 @@ pub async fn update_campaigns_in_chain_for_brand(
 ) -> anyhow::Result<()> {
     let latest_valid_block = params
         .resolver
-        .resolve_latest_safe_block(params.chain_id)
+        .resolve_latest_safe_block(params.chain_type, params.chain_id)
         .in_current_span()
         .await
         .with_context(|| {
             format!(
-                "Could not resolve latest safe block in chain with id {}",
-                params.chain_id
+                "Could not resolve latest safe block in chain with type {} and id {}",
+                params.chain_type, params.chain_id
             )
         })?;
 
     let processable_campaigns = params
         .db
-        .get_processable_campaigns(params.chain_id, &latest_valid_block.timestamp)
+        .get_processable_campaigns(
+            params.chain_type,
+            params.chain_id,
+            &latest_valid_block.timestamp,
+        )
         .in_current_span()
         .await
         .with_context(|| {
             format!(
-                "Could not get processable campaigns in chain with id {}",
-                params.chain_id
+                "Could not get processable campaigns in chain with type {} and id {}",
+                params.chain_type, params.chain_id
             )
         })?;
 
@@ -307,9 +314,9 @@ async fn fetch_liquidity_land_boosters(
 async fn activate_campaign(
     resolver: Arc<ResolverClient>,
     campaign: &mut Campaign,
-) -> anyhow::Result<LightBlock> {
+) -> anyhow::Result<BlockNumberAndTimestamp> {
     let activation_block = resolver
-        .resolve_block_at(campaign.chain_id, campaign.from)
+        .resolve_block_at(campaign.chain_type, campaign.chain_id, campaign.from)
         .in_current_span()
         .await?;
     campaign.updated_at = Some(campaign.from);

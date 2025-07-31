@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use chrono::Utc;
 use commons::LiquidityLandPosition;
-use metrom_commons::{unwrap_or_api_error, utoipa::UtoipaAddress};
+use metrom_commons::{types::address::Address, unwrap_or_api_error};
 use serde::Serialize;
 use utoipa::ToSchema;
 use warp::{Rejection, Reply};
@@ -12,7 +12,7 @@ use crate::db::Db;
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountsResponse {
-    pub accounts: Vec<UtoipaAddress>,
+    pub accounts: Vec<Address>,
 }
 
 /// Gets Liquidity Land boosted accounts.
@@ -48,7 +48,7 @@ pub async fn get_accounts(
         let mut accounts = vec![];
         for position in response.into_iter() {
             if position.date <= now {
-                accounts.push(UtoipaAddress(position.wallet_address.0));
+                accounts.push(position.wallet_address.0);
             }
         }
 

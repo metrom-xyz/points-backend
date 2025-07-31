@@ -1,8 +1,8 @@
 use std::{collections::HashMap, sync::Arc};
 
-use alloy::primitives::Address;
 use anyhow::Context;
 use chrono::NaiveDateTime;
+use metrom_commons::types::address::Address;
 use tracing::Instrument;
 
 use crate::{
@@ -42,7 +42,7 @@ pub async fn process_amm_pool_net_swap_volume_campaign(
 
     let mut distributor = Distributor::from_base_positions(
         campaign,
-        db.get_campaign_base_positions(campaign.chain_id, campaign.id)
+        db.get_campaign_base_positions(campaign.chain_type, campaign.chain_id, campaign.id)
             .in_current_span()
             .await?,
         None,
@@ -61,12 +61,12 @@ pub async fn process_amm_pool_net_swap_volume_campaign(
 
         let volume_delta = swap.token_delta * target_token_usd_price;
 
-        if let Some(position) = positions.base_position_by_id(&swap.from.0.into()) {
+        if let Some(position) = positions.base_position_by_id(&swap.from.into()) {
             position.weight += volume_delta;
             position.minimum_weight += volume_delta;
         } else {
             positions.insert_base_position(BasePosition {
-                id: swap.from.0.into(),
+                id: swap.from.into(),
                 owner: swap.from,
                 last_accrued_at: swap.timestamp,
                 weight: volume_delta,
@@ -128,6 +128,7 @@ mod test {
                 amount: $distribution_amount_assertion:expr
             }),*]
         }) => {
+            let chain_type = metrom_commons::types::chain_type::ChainType::Evm;
             let chain_id = 1;
             let campaign_id = 1;
             let from = chrono::DateTime::from_timestamp($campaign_from, 0).unwrap().naive_utc();
@@ -149,12 +150,13 @@ mod test {
             let mut db = Db::default();
             db.expect_get_campaign_base_positions()
                 .times(1)
-                .withf(move |arg_chain_id, arg_campaign_id| {
+                .withf(move |arg_chain_type, arg_chain_id, arg_campaign_id| {
+                    assert_eq!(*arg_chain_type, chain_type);
                     assert_eq!(*arg_chain_id, chain_id);
                     assert_eq!(*arg_campaign_id, campaign_id);
                     true
                 })
-                .return_once(move |_, _| Ok(positions));
+                .return_once(move |_, _, _| Ok(positions));
 
             let mut amm_subgraph_client = CurveSwapSubgraphClient::default();
             amm_subgraph_client.expect_fetch_swaps_in_range()
@@ -179,6 +181,7 @@ mod test {
                 Arc::new(db),
                 Arc::new(amms_registry),
                 &Campaign {
+                    chain_type,
                     chain_id,
                     id: campaign_id,
                     brand: "foo".into(),

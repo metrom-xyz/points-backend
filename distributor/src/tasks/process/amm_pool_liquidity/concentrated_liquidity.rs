@@ -1,11 +1,11 @@
 use std::{collections::HashMap, sync::Arc};
 
-use alloy::primitives::{Address, U256};
+use alloy::primitives::U256;
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use commons::SupportedAmm;
 use metrom_commons::types::{
-    LightBlock, amm_pool_id::AmmPoolId, updates::ConcentratedAmmPoolUpdateEvent,
+    address::Address, amm_pool_id::AmmPoolId, updates::ConcentratedAmmPoolUpdateEvent, BlockNumberAndTimestamp
 };
 use tokio::try_join;
 use tracing::Instrument;
@@ -32,7 +32,7 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
     amm_subgraph_client: &dyn ConcentratedLiquidityAmmSubgraphClientExt,
     campaign: &Campaign,
     resolved_token_prices: Arc<HashMap<Address, f64>>,
-    activation_block: Option<LightBlock>,
+    activation_block: Option<BlockNumberAndTimestamp>,
     from: NaiveDateTime,
     to: NaiveDateTime,
     amm: SupportedAmm,
@@ -111,6 +111,7 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
         (data, positions)
     } else {
         let (amm_pool, positions) = db.get_campaign_concentrated_liquidity_amm_pool_and_positions(
+            campaign.chain_type,
             campaign.chain_id,
             campaign.id,
         )

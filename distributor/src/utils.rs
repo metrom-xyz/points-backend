@@ -1,10 +1,10 @@
 use std::{collections::HashMap, sync::Arc};
 
-use alloy::primitives::Address;
 use anyhow::Context;
 use commons::SupportedAmm;
 use metrom_commons::{
     constants::U256_Q32,
+    types::address::Address,
     utils::{humanize_u256, uniswap_v3_concentrated_liquidity_token_tvls},
 };
 

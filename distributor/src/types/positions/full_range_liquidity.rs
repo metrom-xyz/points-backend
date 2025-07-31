@@ -1,6 +1,7 @@
-use alloy::primitives::{Address, Bytes, I256, U256};
+use alloy::primitives::{Bytes, I256, U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
+use metrom_commons::types::address::Address;
 
 use crate::{
     types::positions::{BasePosition, Position, TokenizedVaultUnderlyingPosition},
@@ -23,7 +24,7 @@ impl FullRangeLiquidityAmmPoolPosition {
     ) -> anyhow::Result<Self> {
         let mut position = Self {
             base: BasePosition {
-                id: owner.0.into(),
+                id: owner.into(),
                 owner,
                 last_accrued_at,
                 weight: 0.0,

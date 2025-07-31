@@ -4,7 +4,7 @@ use alloy::primitives::{Bytes, U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::{
-    types::{LightBlock, updates::FullRangeAmmPoolUpdateEvent},
+    types::{BlockNumberAndTimestamp, updates::FullRangeAmmPoolUpdateEvent},
     utils::{humanize_i256, humanize_u256},
 };
 use tracing::Instrument;
@@ -29,7 +29,7 @@ pub async fn process_gmx_v1_liquidity_campaign(
     db: Arc<Db>,
     protocols_subgraph_registry: Arc<ProtocolsSubgraphRegistry>,
     campaign: &Campaign,
-    activation_block: Option<LightBlock>,
+    activation_block: Option<BlockNumberAndTimestamp>,
     from: NaiveDateTime,
     to: NaiveDateTime,
     brand: &String,
@@ -87,7 +87,7 @@ pub async fn process_gmx_v1_liquidity_campaign(
 
         positions
     } else {
-        db.get_campaign_base_positions(campaign.chain_id, campaign.id)
+        db.get_campaign_base_positions(campaign.chain_type, campaign.chain_id, campaign.id)
             .in_current_span()
             .await?
     };
@@ -142,7 +142,7 @@ pub async fn process_gmx_v1_liquidity_campaign(
                 };
             }
             FullRangeAmmPoolUpdateEvent::LiquidityTransfer { from, to, amount } => {
-                let from_bytes: Bytes = from.0.into();
+                let from_bytes: Bytes = from.into();
                 if let Some(position) = positions.base_position_by_id(&from_bytes) {
                     let amount = humanize_u256(amount, 18)?;
 
@@ -150,7 +150,7 @@ pub async fn process_gmx_v1_liquidity_campaign(
 
                     let tokenized_vault_id = position.tokenized_vault_id.clone();
 
-                    let to_bytes: Bytes = to.0.into();
+                    let to_bytes: Bytes = to.into();
                     match positions.base_position_by_id(&to_bytes) {
                         None => {
                             positions.insert_base_position(BasePosition {

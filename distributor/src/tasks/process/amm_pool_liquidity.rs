@@ -4,11 +4,10 @@ mod mixed_liquidity;
 
 use std::{collections::HashMap, sync::Arc};
 
-use alloy::primitives::Address;
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use commons::SupportedAmm;
-use metrom_commons::types::{LightBlock, amm_pool_id::AmmPoolId};
+use metrom_commons::types::{BlockNumberAndTimestamp, address::Address, amm_pool_id::AmmPoolId};
 use tracing::Instrument;
 
 use crate::{
@@ -30,7 +29,7 @@ pub async fn process_amm_pool_liquidity_campaign(
     protocols_subgraph_registry: Arc<ProtocolsSubgraphRegistry>,
     campaign: &Campaign,
     resolved_token_prices: Arc<HashMap<Address, f64>>,
-    activation_block: Option<LightBlock>,
+    activation_block: Option<BlockNumberAndTimestamp>,
     from: NaiveDateTime,
     to: NaiveDateTime,
     amm: SupportedAmm,
@@ -100,7 +99,7 @@ pub async fn process_amm_pool_liquidity_campaign(
 
 #[cfg(test)]
 mod test {
-    use alloy::primitives::{Address, Bytes, U256};
+    use alloy::primitives::{Bytes, U256};
 
     use super::*;
 
@@ -157,6 +156,7 @@ mod test {
                 amount: $distribution_amount_assertion:expr
             }),*]
         }) => {
+            let chain_type = metrom_commons::types::chain_type::ChainType::Evm;
             let chain_id = 1;
             let campaign_id = 1;
             let from = chrono::DateTime::from_timestamp($campaign_from, 0).unwrap().naive_utc();
@@ -216,14 +216,15 @@ mod test {
             let mut db = Db::default();
             db.expect_get_campaign_concentrated_liquidity_amm_pool_and_positions()
                 .times(1)
-                .withf(move |arg_chain_id, arg_campaign_id| {
+                .withf(move |arg_chain_type, arg_chain_id, arg_campaign_id| {
+                    assert_eq!(*arg_chain_type, chain_type);
                     assert_eq!(*arg_chain_id, chain_id);
                     assert_eq!(*arg_campaign_id, campaign_id);
                     true
                 })
-                .return_once(move |_, _| Ok(Some((amm_pool, positions))));
+                .return_once(move |_, _, _| Ok(Some((amm_pool, positions))));
 
-            let pool_id = AmmPoolId::B256(alloy::primitives::B256::random());
+            let pool_id: AmmPoolId = Address::random().into();
             let mut amm_subgraph_client = CrocSubgraphClient::default();
             amm_subgraph_client.expect_fetch_pool_updates_in_range()
                 .times(1)
@@ -246,6 +247,7 @@ mod test {
                 Arc::new(db),
                 Arc::new(amms_registry),
                 &Campaign {
+                    chain_type,
                     chain_id,
                     id: campaign_id,
                     brand: "foo".into(),

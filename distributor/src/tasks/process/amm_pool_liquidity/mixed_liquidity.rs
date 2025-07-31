@@ -1,9 +1,8 @@
 use std::{collections::HashMap, sync::Arc};
 
-use alloy::primitives::Address;
 use chrono::NaiveDateTime;
 use commons::SupportedAmm;
-use metrom_commons::types::{LightBlock, amm_pool_id::AmmPoolId};
+use metrom_commons::types::{address::Address, amm_pool_id::AmmPoolId, BlockNumberAndTimestamp};
 use tracing::Instrument;
 
 use crate::{
@@ -30,7 +29,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
     amm_subgraph_client: &dyn MixedLiquidityAmmSubgraphClientExt,
     campaign: &Campaign,
     resolved_token_prices: Arc<HashMap<Address, f64>>,
-    activation_block: Option<LightBlock>,
+    activation_block: Option<BlockNumberAndTimestamp>,
     from: NaiveDateTime,
     to: NaiveDateTime,
     amm: SupportedAmm,
@@ -181,7 +180,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
             }
         }
     } else if let Some((amm_pool, positions)) = db
-        .get_campaign_concentrated_liquidity_amm_pool_and_positions(campaign.chain_id, campaign.id)
+        .get_campaign_concentrated_liquidity_amm_pool_and_positions(campaign.chain_type, campaign.chain_id, campaign.id)
         .in_current_span()
         .await?
     {
@@ -195,7 +194,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
 
         AmmPoolAndPositions::Concentrated((data, positions))
     } else if let Some((amm_pool, positions)) = db
-        .get_campaign_full_range_liquidity_amm_pool_and_positions(campaign.chain_id, campaign.id)
+        .get_campaign_full_range_liquidity_amm_pool_and_positions(campaign.chain_type, campaign.chain_id, campaign.id)
         .in_current_span()
         .await?
     {

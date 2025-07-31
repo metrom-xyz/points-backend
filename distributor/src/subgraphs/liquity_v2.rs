@@ -1,13 +1,11 @@
 use std::time::Duration;
 
-use alloy::primitives::Address;
 use chrono::NaiveDateTime;
 use metrom_commons::{
     clients::subgraph::SubgraphClientError,
     subgraphs::liquity_v2::LiquityV2SubgraphClient as CommonsLiquityV2SubgraphClient,
     types::{
-        positions::BaseWeightedPositions,
-        updates::{LiquityV2MintedDebtUpdateEvent, LiquityV2StabilityPoolUpdateEvent, Update},
+        address::Address, positions::BaseWeightedPositions, updates::{LiquityV2MintedDebtUpdateEvent, LiquityV2StabilityPoolUpdateEvent, Update}
     },
 };
 use tracing::Instrument;

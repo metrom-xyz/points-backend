@@ -1,6 +1,7 @@
-use alloy::primitives::{Address, Bytes, I256, U256};
+use alloy::primitives::{Bytes, I256, U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
+use metrom_commons::types::address::Address;
 
 use crate::{
     types::positions::{BasePosition, Position, TokenizedVaultUnderlyingPosition},
