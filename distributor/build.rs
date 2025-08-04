@@ -3,8 +3,8 @@ fn main() {
         .from_sdl_file("../subgraphs/amms/croc.graphql")
         .unwrap();
 
-    cynic_codegen::register_schema("curve-subgraph")
-        .from_sdl_file("../subgraphs/amms/curve.graphql")
+    cynic_codegen::register_schema("curve-pool-subgraph")
+        .from_sdl_file("../subgraphs/amms/curve-pool.graphql")
         .unwrap();
 
     cynic_codegen::register_schema("curve-swaps-subgraph")

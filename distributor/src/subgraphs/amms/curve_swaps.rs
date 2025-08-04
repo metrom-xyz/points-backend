@@ -3,13 +3,15 @@ use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
     clients::subgraph::{SubgraphClient, SubgraphClientError},
-    subgraphs::{SerdeAddress, SerdeBytes, SerdeI256, SerdeU256, amms::AmmSubgraphClient},
+    subgraphs::{
+        SerdeAddress, SerdeBytes, SerdeI256, SerdeU256, SortableUpdate, amms::AmmSubgraphClient,
+    },
     utils::{humanize_i256, u256_to_naive_date_time},
 };
 
 use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
-    subgraphs::{SortableUpdate, curve_swaps_subgraph_schema as schema},
+    subgraphs::curve_swaps_subgraph_schema as schema,
     types::updates::AmmPoolSwap,
 };
 
@@ -112,9 +114,9 @@ impl SwapsAmmSubgraphClient for CurveSwapsSubgraphClient {
             };
 
             for subgraph_swap in subgraph_swaps.into_iter() {
-                swaps.push(SortableUpdate {
-                    update_id: subgraph_swap.id.0,
-                    update: AmmPoolSwap {
+                swaps.push(SortableUpdate::new(
+                    subgraph_swap.id.0,
+                    AmmPoolSwap {
                         timestamp: u256_to_naive_date_time(subgraph_swap.timestamp.0)?,
                         from: subgraph_swap.from.0,
                         token_delta: humanize_i256(
@@ -122,7 +124,7 @@ impl SwapsAmmSubgraphClient for CurveSwapsSubgraphClient {
                             token_decimals as u8,
                         )?,
                     },
-                });
+                )?);
             }
 
             if last_id.is_empty() {
@@ -130,9 +132,9 @@ impl SwapsAmmSubgraphClient for CurveSwapsSubgraphClient {
             }
         }
 
-        swaps.sort_by_key(|update| update.update_id.clone());
+        swaps.sort_by_key(|update| update.id);
 
-        Ok(swaps.into_iter().map(|update| update.update).collect())
+        Ok(swaps.into_iter().map(|sortable| sortable.update).collect())
     }
 }
 

@@ -19,33 +19,6 @@ input Block_height {
 
 scalar Bytes
 
-type Gauge {
-  id: Bytes!
-}
-
-input Gauge_filter {
-  id: Bytes
-  id_not: Bytes
-  id_gt: Bytes
-  id_lt: Bytes
-  id_gte: Bytes
-  id_lte: Bytes
-  id_in: [Bytes!]
-  id_not_in: [Bytes!]
-  id_contains: Bytes
-  id_not_contains: Bytes
-  """
-  Filter for the block changed event.
-  """
-  _change_block: BlockChangedFilter
-  and: [Gauge_filter]
-  or: [Gauge_filter]
-}
-
-enum Gauge_orderBy {
-  id
-}
-
 """
 8 bytes signed integer
 
@@ -239,60 +212,6 @@ enum LiquidityTransfer_orderBy {
   pool
   pool__id
   pool__liquidity
-  pool___tvlsUpdatedAtBlock
-}
-
-type LpToken {
-  id: Bytes!
-  pool: Pool!
-}
-
-input LpToken_filter {
-  id: Bytes
-  id_not: Bytes
-  id_gt: Bytes
-  id_lt: Bytes
-  id_gte: Bytes
-  id_lte: Bytes
-  id_in: [Bytes!]
-  id_not_in: [Bytes!]
-  id_contains: Bytes
-  id_not_contains: Bytes
-  pool: String
-  pool_not: String
-  pool_gt: String
-  pool_lt: String
-  pool_gte: String
-  pool_lte: String
-  pool_in: [String!]
-  pool_not_in: [String!]
-  pool_contains: String
-  pool_contains_nocase: String
-  pool_not_contains: String
-  pool_not_contains_nocase: String
-  pool_starts_with: String
-  pool_starts_with_nocase: String
-  pool_not_starts_with: String
-  pool_not_starts_with_nocase: String
-  pool_ends_with: String
-  pool_ends_with_nocase: String
-  pool_not_ends_with: String
-  pool_not_ends_with_nocase: String
-  pool_: Pool_filter
-  """
-  Filter for the block changed event.
-  """
-  _change_block: BlockChangedFilter
-  and: [LpToken_filter]
-  or: [LpToken_filter]
-}
-
-enum LpToken_orderBy {
-  id
-  pool
-  pool__id
-  pool__liquidity
-  pool___tvlsUpdatedAtBlock
 }
 
 """
@@ -314,9 +233,6 @@ type Pool {
   ): [Token!]!
   tvls: [BigInt!]!
   liquidity: BigInt!
-  base: Pool
-  gauge: Gauge
-  lpToken: LpToken!
   positions(
     skip: Int = 0
     first: Int = 100
@@ -324,7 +240,6 @@ type Pool {
     orderDirection: OrderDirection
     where: Position_filter
   ): [Position!]!
-  _tvlsUpdatedAtBlock: BigInt!
 }
 
 input Pool_filter {
@@ -359,58 +274,7 @@ input Pool_filter {
   liquidity_lte: BigInt
   liquidity_in: [BigInt!]
   liquidity_not_in: [BigInt!]
-  base: String
-  base_not: String
-  base_gt: String
-  base_lt: String
-  base_gte: String
-  base_lte: String
-  base_in: [String!]
-  base_not_in: [String!]
-  base_contains: String
-  base_contains_nocase: String
-  base_not_contains: String
-  base_not_contains_nocase: String
-  base_starts_with: String
-  base_starts_with_nocase: String
-  base_not_starts_with: String
-  base_not_starts_with_nocase: String
-  base_ends_with: String
-  base_ends_with_nocase: String
-  base_not_ends_with: String
-  base_not_ends_with_nocase: String
-  base_: Pool_filter
-  gauge: String
-  gauge_not: String
-  gauge_gt: String
-  gauge_lt: String
-  gauge_gte: String
-  gauge_lte: String
-  gauge_in: [String!]
-  gauge_not_in: [String!]
-  gauge_contains: String
-  gauge_contains_nocase: String
-  gauge_not_contains: String
-  gauge_not_contains_nocase: String
-  gauge_starts_with: String
-  gauge_starts_with_nocase: String
-  gauge_not_starts_with: String
-  gauge_not_starts_with_nocase: String
-  gauge_ends_with: String
-  gauge_ends_with_nocase: String
-  gauge_not_ends_with: String
-  gauge_not_ends_with_nocase: String
-  gauge_: Gauge_filter
-  lpToken_: LpToken_filter
   positions_: Position_filter
-  _tvlsUpdatedAtBlock: BigInt
-  _tvlsUpdatedAtBlock_not: BigInt
-  _tvlsUpdatedAtBlock_gt: BigInt
-  _tvlsUpdatedAtBlock_lt: BigInt
-  _tvlsUpdatedAtBlock_gte: BigInt
-  _tvlsUpdatedAtBlock_lte: BigInt
-  _tvlsUpdatedAtBlock_in: [BigInt!]
-  _tvlsUpdatedAtBlock_not_in: [BigInt!]
   """
   Filter for the block changed event.
   """
@@ -424,16 +288,7 @@ enum Pool_orderBy {
   tokens
   tvls
   liquidity
-  base
-  base__id
-  base__liquidity
-  base___tvlsUpdatedAtBlock
-  gauge
-  gauge__id
-  lpToken
-  lpToken__id
   positions
-  _tvlsUpdatedAtBlock
 }
 
 type Position {
@@ -516,7 +371,6 @@ enum Position_orderBy {
   pool
   pool__id
   pool__liquidity
-  pool___tvlsUpdatedAtBlock
   liquidityChanges
 }
 
@@ -547,58 +401,6 @@ type Query {
     """
     subgraphError: _SubgraphErrorPolicy_! = deny
   ): [Token!]!
-  gauge(
-    id: ID!
-    """
-    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
-    """
-    block: Block_height
-    """
-    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
-    """
-    subgraphError: _SubgraphErrorPolicy_! = deny
-  ): Gauge
-  gauges(
-    skip: Int = 0
-    first: Int = 100
-    orderBy: Gauge_orderBy
-    orderDirection: OrderDirection
-    where: Gauge_filter
-    """
-    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
-    """
-    block: Block_height
-    """
-    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
-    """
-    subgraphError: _SubgraphErrorPolicy_! = deny
-  ): [Gauge!]!
-  lpToken(
-    id: ID!
-    """
-    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
-    """
-    block: Block_height
-    """
-    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
-    """
-    subgraphError: _SubgraphErrorPolicy_! = deny
-  ): LpToken
-  lpTokens(
-    skip: Int = 0
-    first: Int = 100
-    orderBy: LpToken_orderBy
-    orderDirection: OrderDirection
-    where: LpToken_filter
-    """
-    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
-    """
-    block: Block_height
-    """
-    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
-    """
-    subgraphError: _SubgraphErrorPolicy_! = deny
-  ): [LpToken!]!
   pool(
     id: ID!
     """

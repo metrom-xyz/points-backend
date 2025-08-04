@@ -10,7 +10,7 @@ use crate::{
         amms::{
             ConcentratedLiquidityAmmSubgraphClientExt, FullRangeLiquidityAmmSubgraphClientExt,
             MixedLiquidityAmmSubgraphClientExt, SwapsAmmSubgraphClient, croc::CrocSubgraphClient,
-            curve::CurveSubgraphClient, curve_swaps::CurveSwapsSubgraphClient,
+            curve_pool::CurvePoolSubgraphClient, curve_swaps::CurveSwapsSubgraphClient,
             nuri::NuriSubgraphClient, uniswap_v3::UniswapV3SubgraphClient,
             velodrome::VelodromeSubgraphClient,
         },
@@ -54,7 +54,7 @@ impl ProtocolsSubgraphRegistry {
             SupportedAmm::Curve => {
                 self.full_range_liquidity_amms.insert(
                     dex.clone(),
-                    Box::new(CurveSubgraphClient::new(url.clone())?),
+                    Box::new(CurvePoolSubgraphClient::new(url.clone())?),
                 );
             }
             SupportedAmm::Nuri => {

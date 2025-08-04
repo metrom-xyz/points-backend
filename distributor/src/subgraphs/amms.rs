@@ -1,5 +1,5 @@
 pub mod croc;
-pub mod curve;
+pub mod curve_pool;
 pub mod curve_swaps;
 pub mod nuri;
 pub mod uniswap_v3;
