@@ -153,7 +153,7 @@ struct PoolInformationAtBlockVariables {
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
-    schema = "curve-subgraph",
+    schema = "curve-pool-subgraph",
     graphql_type = "Query",
     variables = "PoolInformationAtBlockVariables"
 )]
