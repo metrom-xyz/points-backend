@@ -94,7 +94,6 @@ struct PoolEventsInRangeVariables {
     from: Option<SerdeU256>,
     to: Option<SerdeU256>,
     page_size: i32,
-    pool: String,
     last_liquidity_change_id: Option<SerdeBytes>,
     last_liquidity_transfer_id: Option<SerdeBytes>,
 }
@@ -110,7 +109,6 @@ struct PoolEventsInRangeQuery {
         first: $page_size,
         where: {
             id_gt: $last_liquidity_change_id,
-            position_: { pool: $pool },
             timestamp_gt: $from,
             timestamp_lte: $to
         }
@@ -120,7 +118,6 @@ struct PoolEventsInRangeQuery {
         first: $page_size,
         where: {
             id_gt: $last_liquidity_transfer_id,
-            pool: $pool,
             timestamp_gt: $from,
             timestamp_lte: $to
         }
@@ -235,7 +232,7 @@ impl FullRangeLiquidityProcessingAmmSubgraphClient for CurvePoolSubgraphClient {
 
     async fn fetch_pool_updates_in_range(
         &self,
-        pool_id: AmmPoolId,
+        _pool_id: AmmPoolId,
         from: NaiveDateTime,
         to: NaiveDateTime,
     ) -> anyhow::Result<Vec<Update<FullRangeAmmPoolUpdateEvent>>> {
@@ -259,7 +256,6 @@ impl FullRangeLiquidityProcessingAmmSubgraphClient for CurvePoolSubgraphClient {
                     from,
                     to,
                     page_size: SUBGRAPH_PAGE_SIZE as i32,
-                    pool: pool_id.encode_hex_with_prefix(),
                     last_liquidity_change_id: Some(last_liquidity_change_id.clone().into()),
                     last_liquidity_transfer_id: Some(last_liquidity_transfer_id.clone().into()),
                 }))

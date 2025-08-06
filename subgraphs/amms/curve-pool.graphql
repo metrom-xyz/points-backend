@@ -115,7 +115,6 @@ type LiquidityTransfer {
   from: Bytes!
   to: Bytes!
   amount: BigInt!
-  pool: Pool!
 }
 
 input LiquidityTransfer_filter {
@@ -173,27 +172,6 @@ input LiquidityTransfer_filter {
   amount_lte: BigInt
   amount_in: [BigInt!]
   amount_not_in: [BigInt!]
-  pool: String
-  pool_not: String
-  pool_gt: String
-  pool_lt: String
-  pool_gte: String
-  pool_lte: String
-  pool_in: [String!]
-  pool_not_in: [String!]
-  pool_contains: String
-  pool_contains_nocase: String
-  pool_not_contains: String
-  pool_not_contains_nocase: String
-  pool_starts_with: String
-  pool_starts_with_nocase: String
-  pool_not_starts_with: String
-  pool_not_starts_with_nocase: String
-  pool_ends_with: String
-  pool_ends_with_nocase: String
-  pool_not_ends_with: String
-  pool_not_ends_with_nocase: String
-  pool_: Pool_filter
   """
   Filter for the block changed event.
   """
@@ -209,9 +187,6 @@ enum LiquidityTransfer_orderBy {
   from
   to
   amount
-  pool
-  pool__id
-  pool__liquidity
 }
 
 """
@@ -522,13 +497,6 @@ type Token {
   name: String!
   symbol: String!
   decimals: BigInt!
-  pools(
-    skip: Int = 0
-    first: Int = 100
-    orderBy: Pool_orderBy
-    orderDirection: OrderDirection
-    where: Pool_filter
-  ): [Pool!]!
 }
 
 input Token_filter {
@@ -590,7 +558,6 @@ input Token_filter {
   decimals_lte: BigInt
   decimals_in: [BigInt!]
   decimals_not_in: [BigInt!]
-  pools_: Pool_filter
   """
   Filter for the block changed event.
   """
@@ -604,7 +571,6 @@ enum Token_orderBy {
   name
   symbol
   decimals
-  pools
 }
 
 type _Block_ {
