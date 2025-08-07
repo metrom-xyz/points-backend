@@ -75,7 +75,7 @@ impl Db {
                     alt.pool_id AS amm_pool_id,
                     gv1lt.brand AS gmx_v1_liquidity_target_brand
                 FROM campaigns c
-                    JOIN distributions d ON AND c.chain_type = d.chain_type
+                    JOIN distributions d ON c.chain_type = d.chain_type
                         AND c.chain_id = d.chain_id
                         AND c.id = d.campaign_id
                     LEFT JOIN liquity_v2_debt_targets lv2dt ON c.chain_type = lv2dt.chain_type
