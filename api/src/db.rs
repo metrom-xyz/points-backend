@@ -101,6 +101,7 @@ impl Db {
                     lv2dt.collateral_address,
                     lv2st.collateral_address,
                     alt.pool_id,
+                    ansvt.token_address,
                     gv1lt.brand",
                 &[(&brand, Type::VARCHAR), (&user, Type::BYTEA)],
             )
