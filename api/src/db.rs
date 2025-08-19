@@ -19,6 +19,8 @@ pub enum PointsSource {
     #[serde(rename_all = "camelCase")]
     AmmPoolLiquidity { pool_id: AmmPoolId },
     #[serde(rename_all = "camelCase")]
+    AmmPoolNetSwapVolume { token_address: Address },
+    #[serde(rename_all = "camelCase")]
     GmxV1Liquidity { brand: String },
 }
 
@@ -73,6 +75,7 @@ impl Db {
                     lv2dt.collateral_address AS liquity_v2_debt_collateral_address,
                     lv2st.collateral_address AS liquity_v2_stability_pool_collateral_address,
                     alt.pool_id AS amm_pool_id,
+                    ansvt.token_address AS amm_pool_net_swap_volume_token_address,
                     gv1lt.brand AS gmx_v1_liquidity_target_brand
                 FROM campaigns c
                     JOIN distributions d ON c.chain_type = d.chain_type
@@ -87,6 +90,9 @@ impl Db {
                     LEFT JOIN amm_pool_liquidity_targets alt ON c.chain_type = alt.chain_type
                         AND c.chain_id = alt.chain_id
                         AND c.id = alt.campaign_id
+                    LEFT JOIN amm_pool_net_swap_volume_targets ansvt ON c.chain_type = ansvt.chain_type
+                        AND c.chain_id = ansvt.chain_id
+                        AND c.id = ansvt.campaign_id
                     LEFT JOIN gmx_v1_liquidity_targets gv1lt ON c.chain_type = gv1lt.chain_type
                         AND c.chain_id = gv1lt.chain_id
                         AND c.id = gv1lt.campaign_id
@@ -117,6 +123,10 @@ impl Db {
                 }
             } else if let Some(pool_id) = row.try_get::<_, Option<AmmPoolId>>("amm_pool_id")? {
                 PointsSource::AmmPoolLiquidity { pool_id }
+            } else if let Some(token_address) =
+                row.try_get::<_, Option<Address>>("amm_pool_net_swap_volume_token_address")?
+            {
+                PointsSource::AmmPoolNetSwapVolume { token_address }
             } else if let Some(brand) =
                 row.try_get::<_, Option<String>>("gmx_v1_liquidity_target_brand")?
             {
